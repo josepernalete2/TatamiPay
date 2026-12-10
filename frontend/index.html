@@ -10,6 +10,23 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // Limpia automáticamente Service Workers heredados en localhost:5173 (evita errores 503 Offline de otros proyectos PWA)
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (registrations) {
+          if (registrations && registrations.length > 0) {
+            Promise.all(registrations.map(function (r) { return r.unregister(); })).then(function () {
+              if ('caches' in window) {
+                caches.keys().then(function (keys) {
+                  keys.forEach(function (k) { caches.delete(k); });
+                });
+              }
+              window.location.reload();
+            });
+          }
+        });
+      }
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-emerald-500/20 selection:text-emerald-900">
     <div id="root"></div>

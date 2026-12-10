@@ -7,20 +7,25 @@ import {
   obtenerAlumnoPorId,
 } from '../controllers/alumnos.controller.js';
 import {
+  actualizarConfiguracionDojo,
   ejecutarConciliacionManual,
   listarMovimientosYAlertas,
   obtenerDashboardDojo,
   registrarPagoManualEfectivo,
 } from '../controllers/dojos.controller.js';
+import { requireAuth, requireDojoAccess } from '../middlewares/auth.middleware.js';
 import { resolveDojoBySlug } from '../middlewares/dojo.middleware.js';
 
 const router = Router();
 
-// Todas las rutas de administración resuelven y aíslan por :slugDojo
-router.use('/:slugDojo', resolveDojoBySlug);
+// Todas las rutas de administración exigen JWT válido y aislamiento estricto por :slugDojo
+router.use('/:slugDojo', requireAuth, resolveDojoBySlug, requireDojoAccess);
 
 // Resumen financiero mensual en ARS + listado de estado de cuotas
 router.get('/:slugDojo/dashboard', obtenerDashboardDojo);
+
+// Configuración comercial y bancaria del Dojo
+router.patch('/:slugDojo/config', actualizarConfiguracionDojo);
 
 // Ingresos bancarios y alertas de discrepancias
 router.get('/:slugDojo/movimientos', listarMovimientosYAlertas);

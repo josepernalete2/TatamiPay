@@ -90,7 +90,10 @@ npm.cmd run dev
 ```
 
 Abrí `http://localhost:5173` en el navegador:
-- **Panel Sensei / Administración:** `http://localhost:5173/admin/tauro`
+- **Portada Comercial SaaS:** `http://localhost:5173/`
+- **Inicio de Sesión (JWT):** `http://localhost:5173/login`
+  - **Dueña Dojo Tauro (`ADMIN_DOJO`):** `tauro@tatamipay.com` / `Tauro123!` → `/admin/tauro`
+  - **SuperAdmin SaaS (`SUPERADMIN`):** `admin@tatamipay.com` / `Admin123!` → `/superadmin`
 - **Portal Público del Alumno (link WhatsApp):** `http://localhost:5173/pagar/tauro`
 
 ---

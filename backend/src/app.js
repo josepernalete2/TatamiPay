@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express from 'express';
 import { errorHandler } from './middlewares/dojo.middleware.js';
+import authRoutes from './routes/auth.routes.js';
 import dojosRoutes from './routes/dojos.routes.js';
 import publicRoutes from './routes/public.routes.js';
+import superadminRoutes from './routes/superadmin.routes.js';
 import webhooksRoutes from './routes/webhooks.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,7 +52,9 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Rutas principales del MVP
+// Rutas principales SaaS (Auth, SuperAdmin, Dojos protegidos, Portal público y Webhooks)
+app.use('/api/auth', authRoutes);
+app.use('/api/superadmin', superadminRoutes);
 app.use('/api/webhooks', webhooksRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/dojos', dojosRoutes);

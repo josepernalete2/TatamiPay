@@ -309,6 +309,102 @@ export async function ejecutarConciliacionManual(req, res, next) {
 }
 
 /**
+ * PATCH /api/dojos/:slugDojo/config
+ * Permite al dueño/a del dojo actualizar los parámetros comerciales y bancarios de su academia.
+ */
+export async function actualizarConfiguracionDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const body = req.body || {};
+    const data = {};
+
+    if (body.nombre !== undefined) {
+      const nombreLimpio = String(body.nombre).trim();
+      if (!nombreLimpio) {
+        return res.status(400).json({ ok: false, error: 'El nombre del dojo no puede estar vacío.' });
+      }
+      data.nombre = nombreLimpio;
+    }
+
+    if (body.aliasCbu !== undefined) {
+      data.aliasCbu = String(body.aliasCbu).trim().toUpperCase();
+    }
+
+    if (body.cbuCvu !== undefined) {
+      data.cbuCvu = String(body.cbuCvu).trim();
+    }
+
+    if (body.bancoPrincipal !== undefined) {
+      data.bancoPrincipal = String(body.bancoPrincipal).trim();
+    }
+
+    if (body.emailReceptor !== undefined) {
+      data.emailReceptor = String(body.emailReceptor).trim().toLowerCase();
+    }
+
+    if (body.cuotaMensualBase !== undefined) {
+      const monto = Number(body.cuotaMensualBase);
+      if (!Number.isFinite(monto) || monto <= 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El valor de la cuota mensual base debe ser un importe mayor a 0 ARS.',
+        });
+      }
+      data.cuotaMensualBase = monto;
+    }
+
+    if (body.diaVencimientoDefault !== undefined) {
+      const dia = Number.parseInt(body.diaVencimientoDefault, 10);
+      if (!Number.isInteger(dia) || dia < 1 || dia > 28) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El día de vencimiento por defecto debe estar entre 1 y 28.',
+        });
+      }
+      data.diaVencimientoDefault = dia;
+    }
+
+    const ahora = new Date();
+    const mesActual = ahora.getMonth() + 1;
+    const anioActual = ahora.getFullYear();
+
+    const dojoActualizado = await prisma.$transaction(async (tx) => {
+      const actualizado = await tx.dojo.update({
+        where: { id: dojo.id },
+        data,
+      });
+
+      if (body.actualizarCuotasPendientesMesActual && data.cuotaMensualBase !== undefined) {
+        await tx.cuota.updateMany({
+          where: {
+            dojoId: dojo.id,
+            mes: mesActual,
+            anio: anioActual,
+            estado: { in: ['PENDIENTE', 'VENCIDA'] },
+          },
+          data: {
+            montoEsperado: data.cuotaMensualBase,
+          },
+        });
+      }
+
+      return actualizado;
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: 'Configuración del dojo guardada correctamente.',
+      dojo: {
+        ...dojoActualizado,
+        cuotaMensualBase: Number(dojoActualizado.cuotaMensualBase),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
  * POST /api/dojos/:slugDojo/alumnos/:alumnoId/pago-manual
  * Registra el cobro manual en efectivo (o presencial en el tatami) de la cuota del alumno.
  */

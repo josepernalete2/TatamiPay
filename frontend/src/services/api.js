@@ -3,12 +3,36 @@ export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:4
   ''
 );
 
+export const TOKEN_STORAGE_KEY = 'tatamipay_auth_token';
+
+export function getStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token) {
+  try {
+    if (token) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignorar errores de almacenamiento restringido
+  }
+}
+
 async function request(endpoint, options = {}) {
   const url = `${API_BASE_URL}${endpoint}`;
   const isFormData = options.body instanceof FormData;
+  const token = getStoredToken();
 
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
 
@@ -24,13 +48,25 @@ async function request(endpoint, options = {}) {
     });
   } catch {
     throw new Error(
-      `No se pudo conectar con el servidor backend en ${API_BASE_URL}. Verificá que Express esté corriendo.`
+      `No se pudo conectar con el servidor de TatamiPay (${API_BASE_URL}). Verificá que el backend esté activo.`
     );
   }
 
   const data = await response.json().catch(() => null);
 
   if (!response.ok || (data && data.ok === false)) {
+    // Si un endpoint protegido devuelve 401 (sesión inválida/expirada), limpiar token y redirigir a /login
+    if (
+      response.status === 401 &&
+      !endpoint.startsWith('/api/auth/login') &&
+      !endpoint.startsWith('/api/auth/me')
+    ) {
+      setStoredToken(null);
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        window.location.assign('/login');
+      }
+    }
+
     const errorMsg = data?.error || `Error HTTP ${response.status} al consultar ${endpoint}`;
     const err = new Error(errorMsg);
     err.status = response.status;
@@ -48,6 +84,37 @@ export function resolverArchivoUrl(archivoUrl) {
 }
 
 export const api = {
+  // Autenticación JWT
+  login(email, password) {
+    return request('/api/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    });
+  },
+
+  obtenerSesionActual() {
+    return request('/api/auth/me');
+  },
+
+  // SuperAdmin Multi-Dojo
+  superadminListarDojos() {
+    return request('/api/superadmin/dojos');
+  },
+
+  superadminCrearDojo(payload) {
+    return request('/api/superadmin/dojos', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  superadminCambiarEstadoDojo(dojoId, activo) {
+    return request(`/api/superadmin/dojos/${dojoId}/estado`, {
+      method: 'PATCH',
+      body: { activo },
+    });
+  },
+
   // Administración del Dojo
   obtenerDashboard(slugDojo = 'tauro', params = {}) {
     const qs = new URLSearchParams();
@@ -55,6 +122,13 @@ export const api = {
     if (params.anio) qs.set('anio', params.anio);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return request(`/api/dojos/${slugDojo}/dashboard${suffix}`);
+  },
+
+  actualizarConfiguracionDojo(slugDojo, payload) {
+    return request(`/api/dojos/${slugDojo}/config`, {
+      method: 'PATCH',
+      body: payload,
+    });
   },
 
   obtenerMovimientos(slugDojo = 'tauro', params = {}) {
@@ -101,7 +175,7 @@ export const api = {
     });
   },
 
-  // Simulador / Webhook de Correo Bancario
+  // Webhook / Simulador Técnico de Correo Bancario
   simularCorreoBancario(slugDojo, payload) {
     return request(`/api/webhooks/email-banco/${slugDojo}`, {
       method: 'POST',

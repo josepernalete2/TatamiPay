@@ -11,6 +11,17 @@ import {
  */
 export async function recibirEmailBancoWebhook(req, res, next) {
   try {
+    const webhookSecretConfigurado = (process.env.WEBHOOK_SECRET || '').trim();
+    if (webhookSecretConfigurado) {
+      const secretRecibido = String(req.headers['x-webhook-secret'] || '').trim();
+      if (secretRecibido !== webhookSecretConfigurado) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Header x-webhook-secret inválido o ausente.',
+        });
+      }
+    }
+
     const { dojo } = req;
 
     let textoCorreo = '';

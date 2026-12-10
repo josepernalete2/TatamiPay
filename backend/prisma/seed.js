@@ -1,3 +1,4 @@
+import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -24,11 +25,58 @@ async function main() {
       aliasCbu: 'TAURO.DOJO.MP',
       cbuCvu: '0000003100084920174625',
       bancoPrincipal: 'Mercado Pago / Transferencia',
-      emailReceptor: 'pagos.tauro@tatamipay.com.ar',
+      emailReceptor: 'pagos+tauro@tatamipay.app',
       cuotaMensualBase: 35000,
       diaVencimientoDefault: 10,
+      activo: true,
     },
   });
+
+  // 1.b Crear Usuarios SaaS (SuperAdmin + Dueña Dojo Tauro) con bcryptjs
+  const [superAdminHash, adminTauroHash] = await Promise.all([
+    bcrypt.hash('Admin123!', 10),
+    bcrypt.hash('Tauro123!', 10),
+  ]);
+
+  await prisma.usuario.upsert({
+    where: { email: 'admin@tatamipay.com' },
+    update: {
+      nombre: 'SuperAdmin TatamiPay',
+      passwordHash: superAdminHash,
+      rol: 'SUPERADMIN',
+      dojoId: null,
+      activo: true,
+    },
+    create: {
+      nombre: 'SuperAdmin TatamiPay',
+      email: 'admin@tatamipay.com',
+      passwordHash: superAdminHash,
+      rol: 'SUPERADMIN',
+      dojoId: null,
+      activo: true,
+    },
+  });
+
+  await prisma.usuario.upsert({
+    where: { email: 'tauro@tatamipay.com' },
+    update: {
+      nombre: 'Laura Sensei (Dojo Tauro)',
+      passwordHash: adminTauroHash,
+      rol: 'ADMIN_DOJO',
+      dojoId: dojoTauro.id,
+      activo: true,
+    },
+    create: {
+      nombre: 'Laura Sensei (Dojo Tauro)',
+      email: 'tauro@tatamipay.com',
+      passwordHash: adminTauroHash,
+      rol: 'ADMIN_DOJO',
+      dojoId: dojoTauro.id,
+      activo: true,
+    },
+  });
+
+  console.log('🔐 Usuarios creados: SuperAdmin (admin@tatamipay.com) y Dueña Dojo (tauro@tatamipay.com)');
 
   console.log(`🥋 Dojo creado: ${dojoTauro.nombre} (slug: "${dojoTauro.slug}") - Cuota base: $35.000 ARS`);
 

@@ -213,7 +213,7 @@ export default function PortalAlumnoPage() {
     (cuotaActualEstado && ESTADOS_CUOTA_UI[cuotaActualEstado]) || ESTADOS_CUOTA_UI.PENDIENTE;
 
   return (
-    <div className="min-h-[calc(100vh-54px)] bg-gradient-to-b from-slate-100 to-slate-50 px-4 py-8">
+    <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-50 px-4 py-8">
       <div className="mx-auto w-full max-w-md">
         {/* Tarjeta Superior tipo App Móvil: Identidad del Dojo + Alias Copiable */}
         <div className="overflow-hidden rounded-3xl bg-[#0F172A] text-white shadow-xl shadow-slate-900/15">

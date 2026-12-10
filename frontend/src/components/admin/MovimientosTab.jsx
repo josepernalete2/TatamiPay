@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FlaskConical,
   RefreshCw,
 } from 'lucide-react';
 import { resolverArchivoUrl } from '../../services/api.js';
@@ -15,6 +16,7 @@ export default function MovimientosTab({
   cargando,
   onEjecutarConciliacion,
   conciliandoManual,
+  onAbrirSimulador,
 }) {
   const [filtro, setFiltro] = useState('TODOS'); // TODOS | CONCILIADOS | SIN_CONCILIAR
 
@@ -145,15 +147,29 @@ export default function MovimientosTab({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={onEjecutarConciliacion}
-          disabled={conciliandoManual || cargando}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${conciliandoManual ? 'animate-spin' : ''}`} />
-          <span>Re-ejecutar conciliación automática</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onAbrirSimulador && (
+            <button
+              type="button"
+              onClick={onAbrirSimulador}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+              title="Herramienta técnica para probar el ingreso de una notificación bancaria por email"
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Simular Correo Bancario (Prueba)</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onEjecutarConciliacion}
+            disabled={conciliandoManual || cargando}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${conciliandoManual ? 'animate-spin' : ''}`} />
+            <span>Re-ejecutar conciliación</span>
+          </button>
+        </div>
       </div>
 
       {/* Tabla de Movimientos Bancarios */}

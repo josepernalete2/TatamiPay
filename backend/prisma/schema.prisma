@@ -24,6 +24,11 @@ enum EstadoValidacionComprobante {
   DISCREPANCIA
 }
 
+enum RolUsuario {
+  SUPERADMIN
+  ADMIN_DOJO
+}
+
 model Dojo {
   id                    String   @id @default(uuid())
   nombre                String
@@ -34,14 +39,32 @@ model Dojo {
   emailReceptor         String
   cuotaMensualBase      Decimal  @db.Decimal(12, 2)
   diaVencimientoDefault Int      @default(10)
+  activo                Boolean  @default(true)
   createdAt             DateTime @default(now())
 
+  usuarios             Usuario[]
   alumnos              Alumno[]
   cuotas               Cuota[]
   movimientosBancarios MovimientoBancario[]
   comprobantes         ComprobanteAlumno[]
 
   @@index([slug])
+}
+
+model Usuario {
+  id           String     @id @default(uuid())
+  nombre       String
+  email        String     @unique
+  passwordHash String
+  rol          RolUsuario @default(ADMIN_DOJO)
+  dojoId       String?
+  activo       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+
+  dojo Dojo? @relation(fields: [dojoId], references: [id], onDelete: Cascade)
+
+  @@index([dojoId])
+  @@index([rol])
 }
 
 model Alumno {
