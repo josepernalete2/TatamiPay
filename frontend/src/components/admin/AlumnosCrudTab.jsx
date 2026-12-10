@@ -23,15 +23,24 @@ export default function AlumnosCrudTab({
 
   return (
     <div className="space-y-5">
+      {/* Encabezado explicativo del módulo */}
+      <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+        <h2 className="text-base font-extrabold text-slate-900">Mis Alumnos</h2>
+        <p className="mt-0.5 text-sm text-slate-600">
+          Cargá tus alumnos y agregá &apos;Pagadores Alternativos&apos; (ej. mamá, papá o pareja) si
+          otra persona suele transferir por ellos.
+        </p>
+      </div>
+
       {/* Barra superior CRUD */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="relative min-w-[260px] flex-1 max-w-md">
+        <div className="relative min-w-[260px] max-w-md flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por alumno, DNI o titular alternativo familiar..."
+            placeholder="Buscar por alumno, DNI o familiar que transfiere..."
             className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
         </div>
@@ -42,7 +51,7 @@ export default function AlumnosCrudTab({
           className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800"
         >
           <UserPlus className="h-4 w-4 text-emerald-400" />
-          <span>Agregar Alumno</span>
+          <span>Cargar Nuevo Alumno</span>
         </button>
       </div>
 
@@ -93,15 +102,15 @@ export default function AlumnosCrudTab({
                       <Calendar className="h-3.5 w-3.5 text-slate-400" />
                       Vencimiento mensual: día{' '}
                       <strong>{alumno.diaVencimientoPersonal ?? diaVencimientoDefault}</strong>
-                      {alumno.diaVencimientoPersonal ? ' (personalizado)' : ' (estándar dojo)'}
+                      {alumno.diaVencimientoPersonal ? ' (personalizado)' : ' (estándar del dojo)'}
                     </span>
                   </div>
 
-                  {/* Chips de Titulares Alternativos */}
+                  {/* Chips de Pagadores Alternativos */}
                   <div className="mt-4 rounded-xl bg-slate-50 p-3">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                       <Users className="h-3.5 w-3.5 text-emerald-600" />
-                      Titulares Alternativos (Familiares / CUIT)
+                      Pagadores Alternativos (Mamá, Papá, Pareja o CUIT)
                     </p>
                     {alumno.titularesAlternativos?.length > 0 ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -116,7 +125,7 @@ export default function AlumnosCrudTab({
                       </div>
                     ) : (
                       <p className="mt-1 text-xs text-slate-400">
-                        Sin titulares alternativos configurados (solo transfiere a su nombre).
+                        Sin familiares cargados (transfiere desde su propia cuenta).
                       </p>
                     )}
                   </div>
@@ -129,7 +138,7 @@ export default function AlumnosCrudTab({
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
                   >
                     <Edit3 className="h-3.5 w-3.5" />
-                    <span>Editar / Titulares</span>
+                    <span>Editar / Agregar pagador</span>
                   </button>
                   <button
                     type="button"

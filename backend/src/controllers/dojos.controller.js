@@ -20,28 +20,35 @@ export async function obtenerDashboardDojo(req, res, next) {
       });
     }
 
-    const alumnos = await prisma.alumno.findMany({
-      where: {
-        dojoId: dojo.id,
-        activo: true,
-      },
-      include: {
-        cuotas: {
-          where: { mes, anio },
-          include: {
-            comprobantes: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-            movimientosBancarios: {
-              orderBy: { fechaAcreditacion: 'desc' },
-              take: 1,
+    const [alumnos, ultimoMovimiento] = await Promise.all([
+      prisma.alumno.findMany({
+        where: {
+          dojoId: dojo.id,
+          activo: true,
+        },
+        include: {
+          cuotas: {
+            where: { mes, anio },
+            include: {
+              comprobantes: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+              },
+              movimientosBancarios: {
+                orderBy: { fechaAcreditacion: 'desc' },
+                take: 1,
+              },
             },
           },
         },
-      },
-      orderBy: { nombreCompleto: 'asc' },
-    });
+        orderBy: { nombreCompleto: 'asc' },
+      }),
+      prisma.movimientoBancario.findFirst({
+        where: { dojoId: dojo.id },
+        orderBy: { fechaAcreditacion: 'desc' },
+        select: { fechaAcreditacion: true, createdAt: true },
+      }),
+    ]);
 
     let totalRecaudado = 0;
     let totalPendiente = 0;
@@ -125,6 +132,9 @@ export async function obtenerDashboardDojo(req, res, next) {
     const porcentajeCobranza =
       totalEsperado > 0 ? Math.round((totalRecaudado / totalEsperado) * 1000) / 10 : 0;
 
+    const imapUser = (process.env.IMAP_USER || '').trim();
+    const imapPass = (process.env.IMAP_PASS || '').trim();
+
     return res.json({
       ok: true,
       dojo: {
@@ -138,6 +148,12 @@ export async function obtenerDashboardDojo(req, res, next) {
         telefonoWhatsapp: dojo.telefonoWhatsapp,
         cuotaMensualBase: Number(dojo.cuotaMensualBase),
         diaVencimientoDefault: dojo.diaVencimientoDefault,
+      },
+      estadoAutomatizacion: {
+        buzonActivo: Boolean(imapUser && imapPass),
+        correoMaestro: imapUser || null,
+        ultimoMovimientoRecibido:
+          ultimoMovimiento?.fechaAcreditacion || ultimoMovimiento?.createdAt || null,
       },
       periodo: {
         mes,

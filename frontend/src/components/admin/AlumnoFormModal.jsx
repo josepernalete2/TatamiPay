@@ -204,11 +204,12 @@ export default function AlumnoFormModal({
             <div className="flex items-center gap-1.5">
               <Users className="h-4 w-4 text-emerald-600" />
               <label className="text-xs font-bold text-slate-800">
-                Titulares Alternativos (Mamá, Papá, Pareja o CUIT/CUIL)
+                Pagadores Alternativos (Mamá, Papá, Pareja o CUIT/CUIL)
               </label>
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Si un familiar transfiere desde su propia cuenta bancaria, TatamiPay conciliará la cuota del alumno automáticamente.
+              Si otra persona suele transferir la cuota por este alumno, anotá su nombre completo o
+              CUIT acá para que el sistema reconozca el pago solo.
             </p>
 
             {/* Chips cargados */}

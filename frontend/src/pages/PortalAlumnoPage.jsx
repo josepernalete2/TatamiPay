@@ -24,12 +24,6 @@ import {
   formatearPeriodo,
 } from '../utils/formatters.js';
 
-const DNIS_DEMO_RAPIDOS = [
-  { label: 'Camila (Pendiente)', dni: '39765412' },
-  { label: 'Franco (Vencida)', dni: '34812093' },
-  { label: 'Matías (Al día)', dni: '38452910' },
-];
-
 export default function PortalAlumnoPage() {
   const { slugDojo = 'tauro' } = useParams();
   const { showToast } = useToast();
@@ -38,7 +32,7 @@ export default function PortalAlumnoPage() {
   const [cargandoDojo, setCargandoDojo] = useState(true);
   const [aliasCopiado, setAliasCopiado] = useState(false);
 
-  // Pasos del flujo: 1 (Buscar DNI) -> 2 (Subir comprobante) -> 3 (Confirmación visual)
+  // Pasos del flujo: 1 (DNI) -> 2 (Transferir al Alias y subir captura) -> 3 (Confirmación + WhatsApp opcional)
   const [paso, setPaso] = useState(1);
 
   // Paso 1
@@ -90,7 +84,7 @@ export default function PortalAlumnoPage() {
       showToast({
         type: 'success',
         title: '¡Alias copiado!',
-        description: `Pegá "${dojoInfo.aliasCbu}" en tu app del banco o billetera virtual.`,
+        description: `Abrí tu banco o Mercado Pago y pegá "${dojoInfo.aliasCbu}" para transferir.`,
         duration: 3000,
       });
       setTimeout(() => setAliasCopiado(false), 2500);
@@ -99,14 +93,14 @@ export default function PortalAlumnoPage() {
     }
   };
 
-  const buscarPorDni = async (e, dniOverride) => {
+  const buscarPorDni = async (e) => {
     if (e) e.preventDefault();
-    const valorDni = (dniOverride ?? dniBusqueda).replace(/\D/g, '');
+    const valorDni = dniBusqueda.replace(/\D/g, '');
     if (valorDni.length < 6) {
       showToast({
         type: 'warning',
-        title: 'Ingresá un DNI válido',
-        description: 'Escribí tu número de documento sin puntos ni espacios.',
+        title: 'Ingresá tu DNI completo',
+        description: 'Escribí solo los números de tu documento, sin puntos ni espacios.',
       });
       return;
     }
@@ -120,8 +114,8 @@ export default function PortalAlumnoPage() {
       if (!alumno) {
         showToast({
           type: 'error',
-          title: 'No encontramos tu DNI en el padrón',
-          description: 'Verificá el número ingresado o consultá en recepción del dojo.',
+          title: 'No encontramos ese DNI en el dojo',
+          description: 'Revisá el número ingresado o pedile a tu profesor que te dé de alta.',
         });
         setAlumnoEncontrado(null);
         return;
@@ -137,7 +131,7 @@ export default function PortalAlumnoPage() {
     } catch (err) {
       showToast({
         type: 'error',
-        title: 'Error al consultar tu estado de cuota',
+        title: 'Error al consultar tu cuota',
         description: err.message,
       });
     } finally {
@@ -202,9 +196,9 @@ export default function PortalAlumnoPage() {
 
   if (cargandoDojo) {
     return (
-      <div className="flex min-h-[75vh] flex-col items-center justify-center gap-3 text-slate-500">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-slate-500">
         <Loader2 className="h-7 w-7 animate-spin text-emerald-600" />
-        <p className="text-sm font-medium">Abriendo portal de pagos del dojo...</p>
+        <p className="text-sm font-medium">Cargando portal de pago del dojo...</p>
       </div>
     );
   }
@@ -213,11 +207,12 @@ export default function PortalAlumnoPage() {
   const cfgEstadoActual =
     (cuotaActualEstado && ESTADOS_CUOTA_UI[cuotaActualEstado]) || ESTADOS_CUOTA_UI.PENDIENTE;
 
+  // Solo mostrar el botón de WhatsApp si el dojo tiene configurado su propio número real
   const digitosWhatsappDojo = String(dojoInfo?.telefonoWhatsapp || '').replace(/\D/g, '');
   const urlNotificarWhatsappDojo =
     resultadoEnvio && digitosWhatsappDojo.length >= 8
       ? (() => {
-          const nombreDojo = dojoInfo?.nombre || 'Dojo';
+          const nombreDojo = dojoInfo?.nombre || 'Profe';
           const nombreAlumno = resultadoEnvio.alumno?.nombreCompleto || '';
           const dniAlumno = formatearDNI(resultadoEnvio.alumno?.dni);
           const periodoCuota = formatearPeriodo(
@@ -228,11 +223,8 @@ export default function PortalAlumnoPage() {
           const opTexto = resultadoEnvio.comprobante?.numeroOperacionDetectado
             ? ` (Operación #${resultadoEnvio.comprobante.numeroOperacionDetectado})`
             : '';
-          const estadoTexto = resultadoEnvio.conciliadoAutomaticamente
-            ? 'Ya quedó conciliado automáticamente.'
-            : 'Ya subí el comprobante para validación.';
 
-          const mensaje = `¡Hola ${nombreDojo}! 🥋 Soy *${nombreAlumno}* (DNI ${dniAlumno}). Te aviso que acabo de enviar mi comprobante de la cuota ${periodoCuota} por *${montoTexto}*${opTexto} en TatamiPay. ${estadoTexto}`;
+          const mensaje = `¡Hola ${nombreDojo}! 🥋 Soy *${nombreAlumno}* (DNI ${dniAlumno}). Te aviso que ya subí el comprobante de mi cuota de ${periodoCuota} por *${montoTexto}*${opTexto}. ¡Gracias!`;
           return `https://wa.me/${digitosWhatsappDojo}?text=${encodeURIComponent(mensaje)}`;
         })()
       : null;
@@ -240,99 +232,62 @@ export default function PortalAlumnoPage() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-50 px-4 py-8">
       <div className="mx-auto w-full max-w-md">
-        {/* Tarjeta Superior tipo App Móvil: Identidad del Dojo + Alias Copiable */}
+        {/* Cabecera clara del Dojo */}
         <div className="overflow-hidden rounded-3xl bg-[#0F172A] text-white shadow-xl shadow-slate-900/15">
           <div className="p-6">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-500 text-lg font-black text-slate-950 shadow-md">
                   🥋
                 </div>
                 <div>
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                    Portal de Cuotas
+                    Pago de Cuota Mensual
                   </span>
                   <h1 className="text-lg font-extrabold tracking-tight text-white">
-                    {dojoInfo?.nombre || 'Dojo Tauro'}
+                    {dojoInfo?.nombre || 'Academia'}
                   </h1>
                 </div>
               </div>
               <div className="text-right">
-                <span className="text-[11px] text-slate-400">Cuota vigente</span>
+                <span className="text-[11px] text-slate-400">Valor cuota</span>
                 <p className="text-base font-extrabold text-emerald-400">
                   {formatearARS(dojoInfo?.cuotaMensualBase)}
                 </p>
               </div>
             </div>
-
-            {/* Bloque Alias / CBU con botón Copiar en 1 clic */}
-            <div className="mt-5 rounded-2xl bg-slate-900/90 p-4 ring-1 ring-inset ring-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                    <Building2 className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>Transferí a {dojoInfo?.bancoPrincipal}</span>
-                  </p>
-                  <p className="mt-1 truncate font-mono text-base font-bold tracking-wide text-white">
-                    {dojoInfo?.aliasCbu}
-                  </p>
-                  {dojoInfo?.cbuCvu && (
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-                      CVU/CBU: {dojoInfo.cbuCvu}
-                    </p>
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={copiarAlias}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition ${
-                    aliasCopiado
-                      ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-white text-slate-950 hover:bg-emerald-400'
-                  }`}
-                >
-                  {aliasCopiado ? (
-                    <>
-                      <Check className="h-4 w-4" />
-                      <span>¡Copiado!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" />
-                      <span>Copiar Alias</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
           </div>
 
-          {/* Indicador visual de los 3 pasos */}
-          <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-900/50 px-4 py-2.5 text-center text-[11px] font-semibold">
-            <div className={paso >= 1 ? 'text-emerald-400' : 'text-slate-500'}>1. Tu DNI</div>
-            <div className={paso >= 2 ? 'text-emerald-400' : 'text-slate-500'}>
-              2. Comprobante
+          {/* Barra de progreso en 3 pasos simples */}
+          <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-900/70 px-3 py-2.5 text-center text-[11px] font-bold">
+            <div className={paso === 1 ? 'text-emerald-400' : paso > 1 ? 'text-slate-300' : 'text-slate-500'}>
+              1. Tu DNI
             </div>
-            <div className={paso >= 3 ? 'text-emerald-400' : 'text-slate-500'}>
-              3. Confirmación
+            <div className={paso === 2 ? 'text-emerald-400' : paso > 2 ? 'text-slate-300' : 'text-slate-500'}>
+              2. Transferir y Subir
+            </div>
+            <div className={paso === 3 ? 'text-emerald-400' : 'text-slate-500'}>
+              3. ¡Listo!
             </div>
           </div>
         </div>
 
-        {/* Tarjeta Inferior: Contenido dinámico según el Paso */}
+        {/* Tarjeta Principal Guiada */}
         <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           {/* ============================================================== */}
-          {/* PASO 1: IDENTIFICACIÓN POR DNI                                 */}
+          {/* PASO 1: INGRESÁ TU DNI PARA VER TU CUOTA PENDIENTE             */}
           {/* ============================================================== */}
           {paso === 1 && (
             <div className="space-y-5 animate-fade-in">
               <div>
-                <h2 className="text-base font-bold text-slate-900">
-                  Consultá tu cuota e informá tu pago
+                <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                  Paso 1 de 3
+                </span>
+                <h2 className="mt-1.5 text-base font-extrabold text-slate-900">
+                  Ingresá tu DNI para ver tu cuota pendiente
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Ingresá tu DNI sin puntos para ver tu estado actual en el dojo.
+                  Escribí tu número de documento sin puntos ni contraseñas.
                 </p>
               </div>
 
@@ -353,38 +308,15 @@ export default function PortalAlumnoPage() {
                   disabled={buscandoAlumno}
                   className="inline-flex items-center justify-center rounded-2xl bg-[#0F172A] px-5 py-3 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
                 >
-                  {buscandoAlumno ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buscar'}
+                  {buscandoAlumno ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Continuar'}
                 </button>
               </form>
 
-              {/* Atajos rápidos de DNI para probar la Demo en 1 toque */}
-              <div>
-                <p className="mb-1.5 text-[11px] font-medium text-slate-400">
-                  Accesos rápidos para probar (Demo):
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {DNIS_DEMO_RAPIDOS.map((item) => (
-                    <button
-                      key={item.dni}
-                      type="button"
-                      onClick={() => {
-                        setDniBusqueda(item.dni);
-                        buscarPorDni(null, item.dni);
-                      }}
-                      className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Resultado del Alumno Encontrado */}
               {alumnoEncontrado && (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 animate-slide-up">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs text-slate-500">Alumno identificado</p>
+                      <p className="text-xs text-slate-500">Alumno</p>
                       <h3 className="text-base font-extrabold text-slate-900">
                         {alumnoEncontrado.nombreCompleto}
                       </h3>
@@ -418,7 +350,7 @@ export default function PortalAlumnoPage() {
                         onClick={() => setPaso(2)}
                         className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-700"
                       >
-                        <span>Informar transferencia / comprobante</span>
+                        <span>Ir a pagar y subir comprobante</span>
                         <ArrowRight className="h-4 w-4" />
                       </button>
                     </div>
@@ -426,7 +358,7 @@ export default function PortalAlumnoPage() {
                     <div className="mt-4 flex items-center gap-2.5 rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
                       <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
                       <span>
-                        ¡Estás al día! No tenés cuotas pendientes de pago en este momento.
+                        ¡Tu cuota está al día! No tenés pagos pendientes en este momento.
                       </span>
                     </div>
                   )}
@@ -436,7 +368,7 @@ export default function PortalAlumnoPage() {
           )}
 
           {/* ============================================================== */}
-          {/* PASO 2: SUBIR COMPROBANTE / DATOS DE OPERACIÓN                 */}
+          {/* PASO 2: COPIAR ALIAS, TRANSFERIR Y SUBIR CAPTURA               */}
           {/* ============================================================== */}
           {paso === 2 && alumnoEncontrado && cuotaSeleccionada && (
             <form onSubmit={handleEnviarComprobante} className="space-y-4 animate-fade-in">
@@ -447,30 +379,72 @@ export default function PortalAlumnoPage() {
                   className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Cambiar DNI</span>
+                  <span>Volver</span>
                 </button>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                  {alumnoEncontrado.nombreCompleto}
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                  Paso 2 de 3
                 </span>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 p-3.5 ring-1 ring-inset ring-slate-200/80">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-600">
-                    Cuota {formatearPeriodo(cuotaSeleccionada.mes, cuotaSeleccionada.anio)}
-                  </span>
-                  <span className="text-base font-extrabold text-slate-900">
-                    {formatearARS(cuotaSeleccionada.montoEsperado)}
-                  </span>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Transferí y subí tu comprobante
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
+                  Copiá el Alias del Dojo, hacé la transferencia de{' '}
+                  <strong>{formatearARS(cuotaSeleccionada.montoEsperado)}</strong> desde tu banco o
+                  Mercado Pago y subí la captura acá.
+                </p>
+              </div>
+
+              {/* Caja destacada para copiar el Alias en 1 toque */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-900 p-4 text-white">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                      <Building2 className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>{dojoInfo?.bancoPrincipal}</span>
+                    </p>
+                    <p className="mt-1 truncate font-mono text-base font-extrabold text-emerald-400">
+                      {dojoInfo?.aliasCbu}
+                    </p>
+                    {dojoInfo?.cbuCvu && (
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                        CBU/CVU: {dojoInfo.cbuCvu}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={copiarAlias}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition ${
+                      aliasCopiado
+                        ? 'bg-emerald-500 text-slate-950'
+                        : 'bg-white text-slate-950 hover:bg-emerald-400'
+                    }`}
+                  >
+                    {aliasCopiado ? (
+                      <>
+                        <Check className="h-4 w-4" />
+                        <span>¡Copiado!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" />
+                        <span>Copiar Alias</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
 
-              {/* Dropzone de captura o PDF */}
+              {/* Subida de captura o PDF */}
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Captura o PDF del comprobante (opcional en simulación)
+                  Subí la captura o PDF del comprobante
                 </label>
-                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center transition hover:border-emerald-500 hover:bg-emerald-50/30">
+                <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-5 text-center transition hover:border-emerald-500 hover:bg-emerald-50/30">
                   {archivoComprobante ? (
                     <>
                       <FileUp className="h-7 w-7 text-emerald-600" />
@@ -478,17 +452,17 @@ export default function PortalAlumnoPage() {
                         {archivoComprobante.name}
                       </span>
                       <span className="mt-0.5 text-[11px] text-slate-500">
-                        Tocá para cambiar el archivo
+                        Tocá si querés elegir otra imagen
                       </span>
                     </>
                   ) : (
                     <>
-                      <UploadCloud className="h-7 w-7 text-slate-400" />
-                      <span className="mt-1.5 text-xs font-semibold text-slate-700">
-                        Subir captura de pantalla o PDF
+                      <UploadCloud className="h-7 w-7 text-emerald-600" />
+                      <span className="mt-1.5 text-xs font-bold text-slate-800">
+                        Tocá acá para elegir la captura o PDF
                       </span>
-                      <span className="mt-0.5 text-[11px] text-slate-400">
-                        JPG, PNG o PDF hasta 8 MB
+                      <span className="mt-0.5 text-[11px] text-slate-500">
+                        Imagen o PDF de tu comprobante de transferencia
                       </span>
                     </>
                   )}
@@ -501,7 +475,7 @@ export default function PortalAlumnoPage() {
                 </label>
               </div>
 
-              {/* Monto y Número de Operación */}
+              {/* Monto y datos opcionales */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -519,7 +493,7 @@ export default function PortalAlumnoPage() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    N.° de operación / ID
+                    N.° de operación (opcional)
                   </label>
                   <input
                     type="text"
@@ -533,13 +507,13 @@ export default function PortalAlumnoPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Titular de la cuenta desde la que transferiste
+                  Nombre de quien hizo la transferencia
                 </label>
                 <input
                   type="text"
                   value={remitenteDetectado}
                   onChange={(e) => setRemitenteDetectado(e.target.value)}
-                  placeholder="Nombre como figura en el banco"
+                  placeholder="Si transfirió un familiar, escribí su nombre"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -552,12 +526,12 @@ export default function PortalAlumnoPage() {
                 {enviandoComprobante ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Verificando con el banco...</span>
+                    <span>Enviando tu comprobante...</span>
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="h-4 w-4" />
-                    <span>Enviar comprobante</span>
+                    <span>Confirmar y enviar comprobante</span>
                   </>
                 )}
               </button>
@@ -565,82 +539,79 @@ export default function PortalAlumnoPage() {
           )}
 
           {/* ============================================================== */}
-          {/* PASO 3: CONFIRMACIÓN VISUAL (VERDE O ÁMBAR)                    */}
+          {/* PASO 3: CONFIRMACIÓN CLARA + WHATSAPP OPCIONAL AL PROFESOR     */}
           {/* ============================================================== */}
           {paso === 3 && resultadoEnvio && (
-            <div className="space-y-5 py-2 text-center animate-slide-up">
+            <div className="space-y-5 py-1 text-center animate-slide-up">
               {resultadoEnvio.conciliadoAutomaticamente ? (
-                /* Pantalla VERDE: Conciliado al instante */
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-6">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md shadow-emerald-500/30">
                     <CheckCircle2 className="h-8 w-8" />
                   </div>
                   <h2 className="mt-4 text-lg font-extrabold text-emerald-950">
-                    ¡Pago Conciliado Automáticamente! Tu cuota ya figura al día.
+                    ¡Pago confirmado! Tu cuota ya figura al día.
                   </h2>
                   <p className="mt-2 text-xs leading-relaxed text-emerald-800">
-                    Validamos tu transferencia de{' '}
-                    <strong>{formatearARS(resultadoEnvio.comprobante?.montoDetectado)}</strong> con
-                    la acreditación bancaria del dojo. ¡Nos vemos en el tatami!
+                    Tu transferencia de{' '}
+                    <strong>{formatearARS(resultadoEnvio.comprobante?.montoDetectado)}</strong> ya
+                    fue validada con el banco del dojo. ¡Nos vemos en clase!
                   </p>
                 </div>
               ) : (
-                /* Pantalla ÁMBAR: Aguardando correo del banco */
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-6">
                   <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-white shadow-md shadow-amber-500/30">
                     <Clock className="h-8 w-8" />
                   </div>
                   <h2 className="mt-4 text-lg font-extrabold text-amber-950">
-                    Comprobante recibido.
+                    ¡Recibimos tu comprobante!
                   </h2>
                   <p className="mt-2 text-xs leading-relaxed text-amber-900">
-                    En cuanto el banco acredite la transferencia se validará automáticamente.
+                    En cuanto el banco confirme la transferencia, tu cuota pasará a figurar al día
+                    automáticamente.
                   </p>
                   <div className="mt-4 rounded-xl bg-white/80 p-3 text-left text-xs text-slate-700 ring-1 ring-inset ring-amber-200">
                     <p>
                       <strong>Alumno:</strong> {resultadoEnvio.alumno?.nombreCompleto}
                     </p>
                     <p className="mt-0.5">
-                      <strong>Monto informado:</strong>{' '}
+                      <strong>Importe informado:</strong>{' '}
                       {formatearARS(resultadoEnvio.comprobante?.montoDetectado)}
                     </p>
-                    {resultadoEnvio.comprobante?.numeroOperacionDetectado && (
-                      <p className="mt-0.5 font-mono">
-                        <strong>Operación:</strong> #
-                        {resultadoEnvio.comprobante.numeroOperacionDetectado}
-                      </p>
-                    )}
                   </div>
                 </div>
               )}
 
-              <div className="space-y-2.5">
-                {urlNotificarWhatsappDojo && (
+              {/* Aviso opcional por WhatsApp al Dojo (solo si el dojo cargó su número) */}
+              {urlNotificarWhatsappDojo && (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-center">
+                  <p className="mb-2.5 text-xs font-medium text-slate-700">
+                    Opcional: Avisar por WhatsApp al profesor que ya subiste tu comprobante
+                  </p>
                   <a
                     href={urlNotificarWhatsappDojo}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-600 bg-emerald-50 px-4 py-3 text-xs font-extrabold text-emerald-800 shadow-sm transition hover:bg-emerald-100"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
                   >
-                    <MessageCircle className="h-4 w-4 text-emerald-600" />
+                    <MessageCircle className="h-4 w-4" />
                     <span>Notificar por WhatsApp al Dojo</span>
                   </a>
-                )}
+                </div>
+              )}
 
-                <button
-                  type="button"
-                  onClick={reiniciarPortal}
-                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-                >
-                  Volver al inicio del portal
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={reiniciarPortal}
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                Finalizar y volver al inicio
+              </button>
             </div>
           )}
         </div>
 
         <p className="mt-5 text-center text-[11px] text-slate-400">
-          Protegido por <strong>TatamiPay Argentina</strong> · Conciliación bancaria automática
+          Gestión segura con <strong>TatamiPay Argentina</strong>
         </p>
       </div>
     </div>

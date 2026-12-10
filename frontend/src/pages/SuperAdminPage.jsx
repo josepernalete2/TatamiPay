@@ -273,14 +273,14 @@ export default function SuperAdminPage() {
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-emerald-400">
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Consola Multi-Tenant · Dueño SaaS</span>
+              <span>Uso Exclusivo · Administrador General de la Plataforma</span>
             </div>
             <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900">
-              Red Comercial de Dojos — TatamiPay Argentina
+              Consola Comercial de Academias — TatamiPay
             </h1>
-            <p className="mt-1 text-xs text-slate-500">
-              Administrá suscripciones, correos receptores, WhatsApp y altas comerciales sin tocar
-              código ni base de datos.
+            <p className="mt-1 max-w-2xl text-sm text-slate-600">
+              Esta consola es exclusiva del dueño de TatamiPay para dar de alta nuevas academias
+              clientes, entregarles su link de pago (<code className="font-mono text-xs text-slate-800">/pagar/:slug</code>) y gestionar el estado de sus suscripciones mensuales.
             </p>
           </div>
 
@@ -401,11 +401,12 @@ export default function SuperAdminPage() {
                       <tr key={dojo.id} className="transition hover:bg-slate-50/80">
                         <td className="px-5 py-4">
                           <p className="font-bold text-slate-900">{dojo.nombre}</p>
-                          <p className="mt-0.5 font-mono text-xs text-slate-500">
-                            /{dojo.slug} · {dojo.adminPrincipal?.email || 'Sin admin'}
+                          <p className="mt-0.5 font-mono text-xs text-emerald-700">
+                            Link alumnos: /pagar/{dojo.slug}
                           </p>
-                          <p className="mt-0.5 text-[11px] text-slate-400">
-                            Alta {formatearFechaAR(dojo.createdAt, { incluirHora: false })}
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            Admin: {dojo.adminPrincipal?.email || 'Sin admin'} · Alta{' '}
+                            {formatearFechaAR(dojo.createdAt, { incluirHora: false })}
                           </p>
                         </td>
 

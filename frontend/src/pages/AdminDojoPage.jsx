@@ -2,20 +2,27 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   Banknote,
   Building2,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Download,
   Eye,
+  HelpCircle,
   LayoutDashboard,
+  Link2,
   Loader2,
+  MailCheck,
   MessageCircle,
   Printer,
   Search,
   Settings,
+  Smartphone,
   TrendingUp,
   Users,
   Wallet,
@@ -45,17 +52,19 @@ export default function AdminDojoPage() {
   const { slugDojo = 'tauro' } = useParams();
   const { showToast } = useToast();
 
-  // DASHBOARD | MOVIMIENTOS | ALUMNOS | CONFIGURACION
+  // DASHBOARD (Cobros del Mes) | MOVIMIENTOS (Entradas del Banco) | ALUMNOS (Mis Alumnos) | CONFIGURACION (Configuración y Conexiones)
   const [pestanaActiva, setPestanaActiva] = useState('DASHBOARD');
   const [dashboard, setDashboard] = useState(null);
   const [datosMovimientos, setDatosMovimientos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(null);
 
-  // Filtros del Dashboard de Cuotas
+  // Estado UI y filtros
   const [filtroEstado, setFiltroEstado] = useState('TODOS');
   const [busqueda, setBusqueda] = useState('');
   const [aliasCopiado, setAliasCopiado] = useState(false);
+  const [linkAlumnosCopiado, setLinkAlumnosCopiado] = useState(false);
+  const [mostrarCircuitoGuia, setMostrarCircuitoGuia] = useState(false);
 
   // Modales
   const [modalSimuladorAbierto, setModalSimuladorAbierto] = useState(false);
@@ -106,6 +115,28 @@ export default function AdminDojoPage() {
     }
   };
 
+  const copiarLinkPortalAlumnos = async () => {
+    const slug = dashboard?.dojo?.slug || slugDojo;
+    const urlPortal = `${window.location.origin}/pagar/${slug}`;
+    try {
+      await navigator.clipboard.writeText(urlPortal);
+      setLinkAlumnosCopiado(true);
+      showToast({
+        type: 'success',
+        title: 'Link de pago para alumnos copiado',
+        description: `${urlPortal} — Pegalo en tu grupo de WhatsApp para que tus alumnos paguen y suban su comprobante.`,
+        duration: 4500,
+      });
+      setTimeout(() => setLinkAlumnosCopiado(false), 2500);
+    } catch {
+      showToast({
+        type: 'error',
+        title: 'No pudimos copiar el link automáticamente',
+        description: urlPortal,
+      });
+    }
+  };
+
   const handleExportarCSV = () => {
     if (!dashboard) return;
     descargarReporteCuotasCSV({
@@ -115,8 +146,8 @@ export default function AdminDojoPage() {
     });
     showToast({
       type: 'success',
-      title: 'Reporte Excel / CSV descargado',
-      description: `Se exportaron ${alumnosFiltrados.length} alumno(s) con codificación UTF-8 para Excel.`,
+      title: 'Planilla Excel / CSV descargada',
+      description: `Se exportaron ${alumnosFiltrados.length} alumno(s) listos para abrir en Excel.`,
       duration: 3500,
     });
   };
@@ -196,15 +227,15 @@ export default function AdminDojoPage() {
         type: total > 0 ? 'success' : 'info',
         title:
           total > 0
-            ? `Se conciliaron ${total} cuota(s) automáticamente`
-            : 'Motor ejecutado: sin nuevas coincidencias pendientes',
-        description: `Se evaluaron ${res?.resultado?.movimientosEvaluados ?? 0} movimiento(s) bancarios abiertos.`,
+            ? `Se emparejaron ${total} cuota(s) automáticamente`
+            : 'Revisión completada: no hay nuevas transferencias pendientes de emparejar',
+        description: `Se revisaron ${res?.resultado?.movimientosEvaluados ?? 0} entrada(s) bancarias abiertas.`,
       });
       await cargarTodo({ silencioso: true });
     } catch (err) {
       showToast({
         type: 'error',
-        title: 'Error al ejecutar conciliación',
+        title: 'Error al buscar coincidencias',
         description: err.message,
       });
     } finally {
@@ -222,15 +253,15 @@ export default function AdminDojoPage() {
           title: 'Alumno actualizado correctamente',
           description:
             conciliadosNuevos > 0
-              ? `¡Además se concilió automáticamente ${conciliadosNuevos} transferencia pendiente gracias a los nuevos datos!`
+              ? `¡Además se emparejó automáticamente ${conciliadosNuevos} transferencia pendiente gracias al nuevo pagador!`
               : `Se guardaron los datos de ${payload.nombreCompleto}.`,
         });
       } else {
         await api.crearAlumno(slugDojo, payload);
         showToast({
           type: 'success',
-          title: 'Nuevo alumno inscripto',
-          description: `${payload.nombreCompleto} ya figura con su cuota del mes generada.`,
+          title: 'Nuevo alumno cargado',
+          description: `${payload.nombreCompleto} ya figura en Cobros del Mes.`,
         });
       }
       await cargarTodo({ silencioso: true });
@@ -271,6 +302,7 @@ export default function AdminDojoPage() {
   const dojo = dashboard?.dojo;
   const resumen = dashboard?.resumen;
   const periodo = dashboard?.periodo;
+  const estadoAuto = dashboard?.estadoAutomatizacion;
 
   const alumnosFiltrados = useMemo(() => {
     return alumnos.filter((al) => {
@@ -303,7 +335,7 @@ export default function AdminDojoPage() {
         <AppTopBar slugDojoActual={slugDojo} />
         <div className="flex min-h-[75vh] flex-col items-center justify-center gap-3 text-slate-600">
           <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
-          <p className="text-sm font-medium">Cargando panel ejecutivo del dojo...</p>
+          <p className="text-sm font-medium">Cargando los cobros de tu dojo...</p>
         </div>
       </div>
     );
@@ -338,6 +370,54 @@ export default function AdminDojoPage() {
   return (
     <div className="min-h-screen bg-slate-50 pb-16 print:bg-white print:pb-0">
       <AppTopBar slugDojoActual={slugDojo} />
+
+      {/* Banner en Vivo de Estado del Buzón Bancario Automático */}
+      <div className="border-b border-slate-200/80 bg-slate-100/80 print:hidden">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+          {estadoAuto?.buzonActivo ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-900 ring-1 ring-inset ring-emerald-600/25">
+                <span>🟢 Escuchando transferencias bancarias automáticamente</span>
+              </span>
+              <span className="text-slate-600">
+                Los avisos reenviados a{' '}
+                <code className="font-mono font-semibold text-slate-800">
+                  {dojo?.emailReceptor}
+                </code>{' '}
+                se leen solos y marcan en verde a tus alumnos.
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 font-bold text-amber-950 ring-1 ring-inset ring-amber-600/30">
+                <span>🟡 Modo Manual / Esperando conexión de correo bancario</span>
+              </span>
+              <span className="text-slate-600">
+                Tus alumnos ya pueden subir comprobantes desde su link, o podés activar la lectura
+                automática de tu banco.
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-3 text-xs">
+            {estadoAuto?.ultimoMovimientoRecibido && (
+              <span className="hidden text-slate-500 lg:inline">
+                Última entrada bancaria: {formatearFechaAR(estadoAuto.ultimoMovimientoRecibido)}
+              </span>
+            )}
+            {!estadoAuto?.buzonActivo && (
+              <button
+                type="button"
+                onClick={() => setPestanaActiva('CONFIGURACION')}
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
+              >
+                <span>Ver cómo conectar mi banco</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* Header Ejecutivo del Dojo */}
       <header className="border-b border-slate-200 bg-white print:border-b-2 print:border-slate-900">
@@ -374,7 +454,7 @@ export default function AdminDojoPage() {
                 </span>
 
                 <span className="inline-flex items-center gap-1.5 font-medium">
-                  Cuota base:{' '}
+                  Valor cuota:{' '}
                   <strong className="text-slate-900">
                     {formatearARS(dojo?.cuotaMensualBase)}
                   </strong>
@@ -382,15 +462,29 @@ export default function AdminDojoPage() {
               </div>
             </div>
 
-            {/* Acciones Ejecutivas: Imprimir y Exportar Reporte Excel/CSV */}
+            {/* Acciones Claras: Copiar Link para Alumnos + Exportar Excel + Imprimir */}
             <div className="flex flex-wrap items-center gap-2.5 print:hidden">
               <button
                 type="button"
-                onClick={handleImprimirReporte}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                onClick={copiarLinkPortalAlumnos}
+                className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold shadow-sm transition ${
+                  linkAlumnosCopiado
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-800 bg-[#0F172A] text-white hover:bg-slate-800'
+                }`}
+                title="Copiá este link y mandalo por WhatsApp a tus alumnos para que paguen y suban su comprobante"
               >
-                <Printer className="h-4 w-4 text-slate-500" />
-                <span>Imprimir</span>
+                {linkAlumnosCopiado ? (
+                  <>
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>¡Link para Alumnos Copiado!</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="h-4 w-4 text-emerald-400" />
+                    <span>Copiar Link de Pago para Alumnos</span>
+                  </>
+                )}
               </button>
 
               <button
@@ -399,23 +493,33 @@ export default function AdminDojoPage() {
                 className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
               >
                 <Download className="h-4 w-4" />
-                <span>Exportar Reporte (CSV/Excel)</span>
+                <span>Exportar Excel (CSV)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleImprimirReporte}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                title="Imprimir planilla mensual"
+              >
+                <Printer className="h-4 w-4 text-slate-500" />
+                <span className="hidden sm:inline">Imprimir</span>
               </button>
             </div>
           </div>
 
-          {/* Navegación de las 4 Pestañas del Panel Sensei */}
+          {/* Navegación de las 4 Pestañas con nombres humanos orientados a la tarea diaria */}
           <nav className="-mb-6 mt-6 flex gap-1 overflow-x-auto border-t border-slate-100 pt-3 print:hidden">
             {[
               {
                 id: 'DASHBOARD',
-                label: 'Dashboard de Cuotas',
+                label: 'Cobros del Mes',
                 Icon: LayoutDashboard,
                 badge: resumen?.totalAlumnosActivos,
               },
               {
                 id: 'MOVIMIENTOS',
-                label: 'Movimientos Bancarios',
+                label: 'Entradas del Banco',
                 Icon: Wallet,
                 badge:
                   (datosMovimientos?.resumenMovimientos?.cantidadAlertasDiscrepancia ?? 0) +
@@ -425,12 +529,12 @@ export default function AdminDojoPage() {
               },
               {
                 id: 'ALUMNOS',
-                label: 'Gestión de Alumnos',
+                label: 'Mis Alumnos',
                 Icon: Users,
               },
               {
                 id: 'CONFIGURACION',
-                label: 'Configuración del Dojo',
+                label: 'Configuración y Conexiones',
                 Icon: Settings,
               },
             ].map((tab) => {
@@ -475,19 +579,92 @@ export default function AdminDojoPage() {
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
         {pestanaActiva === 'DASHBOARD' && (
           <div className="space-y-6">
+            {/* Subtítulo guía + Bloque colapsable "¿Cómo funciona TatamiPay?" */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm print:hidden">
+              <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Cobros del Mes</h2>
+                  <p className="mt-0.5 text-sm text-slate-600">
+                    Aquí ves de un vistazo quién ya pagó su cuota este mes y a quién le falta
+                    pagar. No tenés que revisar fotos una por una.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setMostrarCircuitoGuia((v) => !v)}
+                  className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 sm:self-auto"
+                >
+                  <HelpCircle className="h-4 w-4 text-emerald-600" />
+                  <span>¿Cómo funciona TatamiPay? (Ver circuito en 3 pasos)</span>
+                  {mostrarCircuitoGuia ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {mostrarCircuitoGuia && (
+                <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3 animate-fade-in">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F172A] text-xs font-extrabold text-emerald-400">
+                        1
+                      </span>
+                      <Smartphone className="h-4 w-4 text-slate-700" />
+                      <span className="text-xs font-bold text-slate-900">Link de pago</span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                      El alumno transfiere y sube su comprobante en tu link (sin instalar apps ni
+                      recordar claves).
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F172A] text-xs font-extrabold text-emerald-400">
+                        2
+                      </span>
+                      <MailCheck className="h-4 w-4 text-emerald-600" />
+                      <span className="text-xs font-bold text-slate-900">Validación sola</span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                      Tu banco avisa por correo y el sistema valida el pago solo, marcando al
+                      alumno en verde &quot;Al día&quot;.
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0F172A] text-xs font-extrabold text-emerald-400">
+                        3
+                      </span>
+                      <MessageCircle className="h-4 w-4 text-rose-600" />
+                      <span className="text-xs font-bold text-slate-900">Cobro rápido</span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                      Vos solo cobrás por WhatsApp en un clic a los que figuran en rojo o
+                      pendientes.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Barra de Progreso de Recaudación Mensual */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Progreso de Recaudación Mensual ({formatearPeriodo(periodo?.mes, periodo?.anio)})
+                    Progreso de Cobranza ({formatearPeriodo(periodo?.mes, periodo?.anio)})
                   </span>
                   <div className="mt-1 flex flex-wrap items-baseline gap-2">
                     <span className="text-xl font-extrabold text-slate-900">
                       {formatearARS(resumen?.totalRecaudado)}
                     </span>
                     <span className="text-xs font-medium text-slate-500">
-                      cobrados sobre un objetivo esperado de{' '}
+                      cobrados sobre un total esperado de{' '}
                       <strong className="text-slate-700">
                         {formatearARS(resumen?.totalEsperado)}
                       </strong>
@@ -502,7 +679,6 @@ export default function AdminDojoPage() {
                 </div>
               </div>
 
-              {/* Barra animada */}
               <div className="mt-3.5 h-3 w-full overflow-hidden rounded-full bg-slate-100 ring-1 ring-inset ring-slate-200/70">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-emerald-600 to-emerald-400 transition-all duration-700 ease-out"
@@ -513,15 +689,16 @@ export default function AdminDojoPage() {
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Al día: <strong>{formatearARS(resumen?.totalRecaudado)}</strong>
+                  Ya cobrado: <strong>{formatearARS(resumen?.totalRecaudado)}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
-                  En revisión: <strong>{formatearARS(resumen?.totalEnRevision)}</strong>
+                  Comprobantes esperando al banco:{' '}
+                  <strong>{formatearARS(resumen?.totalEnRevision)}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-rose-500" />
-                  Vencido: <strong>{formatearARS(resumen?.totalVencido)}</strong>
+                  Cuotas vencidas: <strong>{formatearARS(resumen?.totalVencido)}</strong>
                 </span>
               </div>
             </div>
@@ -531,7 +708,7 @@ export default function AdminDojoPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Recaudado del Mes
+                    Ya Cobrado este Mes
                   </span>
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                     <TrendingUp className="h-5 w-5" />
@@ -541,9 +718,9 @@ export default function AdminDojoPage() {
                   {formatearARS(resumen?.totalRecaudado)}
                 </p>
                 <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
-                  <span>Ingreso acreditado</span>
+                  <span>Dinero confirmado</span>
                   <span className="font-bold text-emerald-700">
-                    {resumen?.porcentajeCobranza ?? 0}% del mes
+                    {resumen?.porcentajeCobranza ?? 0}% del total
                   </span>
                 </div>
               </div>
@@ -551,7 +728,7 @@ export default function AdminDojoPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Pendiente por Cobrar
+                    Falta Cobrar
                   </span>
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                     <Clock className="h-5 w-5" />
@@ -563,7 +740,7 @@ export default function AdminDojoPage() {
                 <p className="mt-2 text-xs text-slate-500">
                   {(resumen?.cantidadAlumnosPendientes ?? 0) +
                     (resumen?.cantidadAlumnosVencidos ?? 0)}{' '}
-                  cuotas por acreditar
+                  alumnos aún no acreditados
                 </p>
               </div>
 
@@ -584,13 +761,13 @@ export default function AdminDojoPage() {
                     de {resumen?.totalAlumnosActivos ?? 0} activos
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-emerald-700/90">Habilitados para entrenar</p>
+                <p className="mt-2 text-xs text-emerald-700/90">Cuota validada para entrenar</p>
               </div>
 
               <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                    Cuotas Vencidas / Alertas
+                    Cuotas Vencidas
                   </span>
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500 text-white">
                     <AlertTriangle className="h-5 w-5" />
@@ -606,8 +783,8 @@ export default function AdminDojoPage() {
                 </div>
                 <p className="mt-2 text-xs text-rose-700">
                   {totalAlertasActivas > (resumen?.cantidadAlumnosVencidos ?? 0)
-                    ? '+ Discrepancia de comprobante detectada'
-                    : 'Enviá recordatorio por WhatsApp en 1 clic'}
+                    ? '+ 1 comprobante con diferencia de monto'
+                    : 'Reclamá por WhatsApp en 1 clic'}
                 </p>
               </div>
             </div>
@@ -682,18 +859,18 @@ export default function AdminDojoPage() {
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3.5">Alumno & DNI</th>
-                      <th className="px-5 py-3.5">Titulares Alternativos</th>
+                      <th className="px-5 py-3.5">Pagadores Alternativos</th>
                       <th className="px-5 py-3.5 text-right">Cuota (ARS)</th>
                       <th className="px-5 py-3.5">Fecha de Pago</th>
                       <th className="px-5 py-3.5">Estado</th>
-                      <th className="px-5 py-3.5 text-right print:hidden">Acciones Rápidas</th>
+                      <th className="px-5 py-3.5 text-right print:hidden">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {alumnosFiltrados.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">
-                          No hay alumnos que coincidan con el filtro actual.
+                          No hay alumnos que coincidan con el filtro seleccionado.
                         </td>
                       </tr>
                     ) : (
@@ -732,7 +909,7 @@ export default function AdminDojoPage() {
                                   ))}
                                 </div>
                               ) : (
-                                <span className="text-xs text-slate-400">—</span>
+                                <span className="text-xs text-slate-400">Transfiere a su nombre</span>
                               )}
                             </td>
 
@@ -753,7 +930,7 @@ export default function AdminDojoPage() {
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-slate-400">Sin acreditar</span>
+                                <span className="text-slate-400">Falta pagar</span>
                               )}
                             </td>
 
@@ -767,7 +944,7 @@ export default function AdminDojoPage() {
                                 </span>
                                 {tieneDiscrepancia && (
                                   <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
-                                    ⚠ Monto distinto
+                                    ⚠ Diferencia en el monto
                                   </span>
                                 )}
                               </div>
@@ -786,13 +963,13 @@ export default function AdminDojoPage() {
                                         className="inline-flex items-center gap-1 rounded-l-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
                                       >
                                         <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                                        <span>WhatsApp</span>
+                                        <span>Cobrar por WhatsApp</span>
                                       </a>
                                     ) : null}
                                     <button
                                       type="button"
                                       onClick={() => handleCopiarRecordatorioWhatsApp(alumno)}
-                                      title="Copiar mensaje de recordatorio al portapapeles"
+                                      title="Copiar texto del recordatorio al portapapeles"
                                       className={`inline-flex items-center gap-1 border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 ${
                                         urlWaDirecto ? '-ml-px rounded-r-lg' : 'rounded-lg'
                                       }`}
@@ -809,7 +986,7 @@ export default function AdminDojoPage() {
                                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
                                 >
                                   <Eye className="h-3.5 w-3.5 text-slate-500" />
-                                  <span>{estado === 'PAGADA' ? 'Comprobante' : 'Detalle'}</span>
+                                  <span>{estado === 'PAGADA' ? 'Ver pago' : 'Detalle'}</span>
                                 </button>
 
                                 {estado !== 'PAGADA' && (
@@ -817,7 +994,7 @@ export default function AdminDojoPage() {
                                     type="button"
                                     disabled={procesandoAccionId === alumno.id}
                                     onClick={() => handleRegistrarPagoEfectivo(alumno)}
-                                    title="Registrar pago manual en efectivo en el tatami"
+                                    title="Marcar cuota pagada en efectivo en el dojo"
                                     className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
                                   >
                                     {procesandoAccionId === alumno.id ? (
@@ -825,7 +1002,7 @@ export default function AdminDojoPage() {
                                     ) : (
                                       <Banknote className="h-3.5 w-3.5 text-emerald-400" />
                                     )}
-                                    <span>Efectivo</span>
+                                    <span>Pagó efectivo</span>
                                   </button>
                                 )}
                               </div>
@@ -871,12 +1048,13 @@ export default function AdminDojoPage() {
           <ConfiguracionDojoTab
             dojo={dojo}
             slugDojo={slugDojo}
+            buzonActivo={Boolean(estadoAuto?.buzonActivo)}
             onConfigActualizada={() => cargarTodo({ silencioso: true })}
           />
         )}
       </main>
 
-      {/* Modal Simular Correo Bancario (herramienta de prueba invocada desde Movimientos) */}
+      {/* Modal Simular Correo Bancario */}
       <SimularCorreoModal
         isOpen={modalSimuladorAbierto}
         onClose={() => setModalSimuladorAbierto(false)}
@@ -892,7 +1070,7 @@ export default function AdminDojoPage() {
         procesandoPago={Boolean(procesandoAccionId)}
       />
 
-      {/* Modal CRUD Alumno con Chips de Titulares Alternativos */}
+      {/* Modal CRUD Alumno con Chips de Pagadores Alternativos */}
       <AlumnoFormModal
         isOpen={modalAlumnoAbierto}
         onClose={() => setModalAlumnoAbierto(false)}
