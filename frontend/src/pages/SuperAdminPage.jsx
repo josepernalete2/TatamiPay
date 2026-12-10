@@ -6,10 +6,14 @@ import {
   Building2,
   CheckCircle2,
   Copy,
+  Edit3,
   Globe,
   Loader2,
+  Mail,
+  MessageCircle,
   Plus,
   Power,
+  Save,
   Search,
   ShieldCheck,
   TrendingUp,
@@ -48,11 +52,27 @@ export default function SuperAdminPage() {
     aliasCbu: '',
     cbuCvu: '',
     bancoPrincipal: 'Mercado Pago / Transferencia',
+    emailReceptor: '',
+    telefonoWhatsapp: '',
     cuotaMensualBase: '35000',
     diaVencimientoDefault: '10',
     adminNombre: '',
     adminEmail: '',
     adminPassword: '',
+  });
+
+  // Modal Editar Dojo Existente
+  const [dojoEnEdicion, setDojoEnEdicion] = useState(null);
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [formEdicion, setFormEdicion] = useState({
+    nombre: '',
+    emailReceptor: '',
+    telefonoWhatsapp: '',
+    cuotaMensualBase: '35000',
+    diaVencimientoDefault: '10',
+    aliasCbu: '',
+    cbuCvu: '',
+    bancoPrincipal: '',
   });
 
   const cargarDojosRed = useCallback(
@@ -116,6 +136,8 @@ export default function SuperAdminPage() {
       aliasCbu: '',
       cbuCvu: '',
       bancoPrincipal: 'Mercado Pago / Transferencia',
+      emailReceptor: '',
+      telefonoWhatsapp: '',
       cuotaMensualBase: '35000',
       diaVencimientoDefault: '10',
       adminNombre: '',
@@ -140,6 +162,8 @@ export default function SuperAdminPage() {
     try {
       const res = await api.superadminCrearDojo({
         ...formAlta,
+        emailReceptor: formAlta.emailReceptor.trim() || undefined,
+        telefonoWhatsapp: formAlta.telefonoWhatsapp.trim() || null,
         cuotaMensualBase: Number(formAlta.cuotaMensualBase),
         diaVencimientoDefault: Number.parseInt(formAlta.diaVencimientoDefault, 10) || 10,
       });
@@ -172,6 +196,58 @@ export default function SuperAdminPage() {
     }
   };
 
+  const abrirModalEdicion = (dojo) => {
+    setDojoEnEdicion(dojo);
+    setFormEdicion({
+      nombre: dojo.nombre || '',
+      emailReceptor: dojo.emailReceptor || '',
+      telefonoWhatsapp: dojo.telefonoWhatsapp || '',
+      cuotaMensualBase: String(dojo.cuotaMensualBase ?? '35000'),
+      diaVencimientoDefault: String(dojo.diaVencimientoDefault ?? '10'),
+      aliasCbu: dojo.aliasCbu || '',
+      cbuCvu: dojo.cbuCvu || '',
+      bancoPrincipal: dojo.bancoPrincipal || '',
+    });
+  };
+
+  const handleGuardarEdicionDojo = async (e) => {
+    e.preventDefault();
+    if (!dojoEnEdicion) return;
+
+    setGuardandoEdicion(true);
+    try {
+      await api.superadminEditarDojo(dojoEnEdicion.id, {
+        nombre: formEdicion.nombre.trim(),
+        emailReceptor: formEdicion.emailReceptor.trim().toLowerCase(),
+        telefonoWhatsapp: formEdicion.telefonoWhatsapp.trim()
+          ? formEdicion.telefonoWhatsapp.trim()
+          : null,
+        cuotaMensualBase: Number(formEdicion.cuotaMensualBase),
+        diaVencimientoDefault: Number.parseInt(formEdicion.diaVencimientoDefault, 10) || 10,
+        aliasCbu: formEdicion.aliasCbu.trim().toUpperCase(),
+        cbuCvu: formEdicion.cbuCvu.trim(),
+        bancoPrincipal: formEdicion.bancoPrincipal.trim(),
+      });
+
+      showToast({
+        type: 'success',
+        title: 'Dojo actualizado',
+        description: `Se guardaron los cambios de correo, WhatsApp y cuota para ${formEdicion.nombre}.`,
+      });
+
+      setDojoEnEdicion(null);
+      await cargarDojosRed({ silencioso: true });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo editar el dojo',
+        description: err.message,
+      });
+    } finally {
+      setGuardandoEdicion(false);
+    }
+  };
+
   const kpis = datosRed?.kpisGlobales || {};
   const dojos = datosRed?.dojos || [];
 
@@ -182,6 +258,7 @@ export default function SuperAdminPage() {
       d.nombre.toLowerCase().includes(q) ||
       d.slug.toLowerCase().includes(q) ||
       d.aliasCbu.toLowerCase().includes(q) ||
+      (d.emailReceptor || '').toLowerCase().includes(q) ||
       (d.adminPrincipal?.email || '').toLowerCase().includes(q)
     );
   });
@@ -202,8 +279,8 @@ export default function SuperAdminPage() {
               Red Comercial de Dojos — TatamiPay Argentina
             </h1>
             <p className="mt-1 text-xs text-slate-500">
-              Administrá suscripciones activas, auditá academias y habilitá nuevos clientes en un
-              solo paso.
+              Administrá suscripciones, correos receptores, WhatsApp y altas comerciales sin tocar
+              código ni base de datos.
             </p>
           </div>
 
@@ -295,7 +372,7 @@ export default function SuperAdminPage() {
                   type="text"
                   value={busqueda}
                   onChange={(e) => setBusqueda(e.target.value)}
-                  placeholder="Buscar academia por nombre, slug, Alias o email admin..."
+                  placeholder="Buscar academia por nombre, slug, correo receptor o admin..."
                   className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2 pl-10 pr-3.5 text-xs text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -311,7 +388,7 @@ export default function SuperAdminPage() {
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-5 py-3.5">Dojo & Slug</th>
-                      <th className="px-5 py-3.5">Administrador</th>
+                      <th className="px-5 py-3.5">Correo Receptor & WhatsApp</th>
                       <th className="px-5 py-3.5">Banco & Alias</th>
                       <th className="px-5 py-3.5 text-center">Alumnos</th>
                       <th className="px-5 py-3.5 text-right">Conciliado (ARS)</th>
@@ -325,20 +402,28 @@ export default function SuperAdminPage() {
                         <td className="px-5 py-4">
                           <p className="font-bold text-slate-900">{dojo.nombre}</p>
                           <p className="mt-0.5 font-mono text-xs text-slate-500">
-                            /{dojo.slug} · Alta {formatearFechaAR(dojo.createdAt, { incluirHora: false })}
+                            /{dojo.slug} · {dojo.adminPrincipal?.email || 'Sin admin'}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-400">
+                            Alta {formatearFechaAR(dojo.createdAt, { incluirHora: false })}
                           </p>
                         </td>
 
                         <td className="px-5 py-4">
-                          {dojo.adminPrincipal ? (
-                            <div>
-                              <p className="text-xs font-semibold text-slate-800">
-                                {dojo.adminPrincipal.nombre}
-                              </p>
-                              <p className="text-xs text-slate-500">{dojo.adminPrincipal.email}</p>
-                            </div>
+                          <p className="flex items-center gap-1.5 font-mono text-xs font-medium text-slate-800">
+                            <Mail className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span className="truncate">{dojo.emailReceptor}</span>
+                          </p>
+                          {dojo.telefonoWhatsapp ? (
+                            <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                              <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                              <span>{dojo.telefonoWhatsapp}</span>
+                            </p>
                           ) : (
-                            <span className="text-xs text-slate-400">Sin admin asignado</span>
+                            <p className="mt-1 flex items-center gap-1.5 text-xs text-amber-700">
+                              <MessageCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                              <span>WhatsApp sin configurar</span>
+                            </p>
                           )}
                         </td>
 
@@ -382,10 +467,20 @@ export default function SuperAdminPage() {
                         </td>
 
                         <td className="whitespace-nowrap px-5 py-4 text-right">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => abrirModalEdicion(dojo)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                              title="Editar correo receptor, WhatsApp o cuota del dojo"
+                            >
+                              <Edit3 className="h-3.5 w-3.5 text-slate-500" />
+                              <span>Editar</span>
+                            </button>
+
                             <Link
                               to={`/admin/${dojo.slug}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:text-emerald-700"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 transition hover:border-emerald-500 hover:text-emerald-700"
                             >
                               <span>Auditar</span>
                               <ArrowUpRight className="h-3.5 w-3.5" />
@@ -416,7 +511,189 @@ export default function SuperAdminPage() {
         )}
       </main>
 
-      {/* Modal Dar de Alta Nuevo Dojo + Usuario Administrador */}
+      {/* =================================================================== */}
+      {/* MODAL EDITAR DOJO EXISTENTE                                         */}
+      {/* =================================================================== */}
+      {dojoEnEdicion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
+          <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A] px-6 py-4 text-white">
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Editar Dojo: {dojoEnEdicion.nombre}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Modificá correo receptor bancario, WhatsApp o parámetros comerciales (/{dojoEnEdicion.slug})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDojoEnEdicion(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleGuardarEdicionDojo}
+              className="flex-1 space-y-4 overflow-y-auto p-6"
+            >
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Nombre del Dojo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formEdicion.nombre}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, nombre: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Correo Receptor de Notificaciones Bancarias *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={formEdicion.emailReceptor}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, emailReceptor: e.target.value }))
+                    }
+                    placeholder={`tatamipay.pagos+${dojoEnEdicion.slug}@gmail.com`}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Número de WhatsApp del Dojo (dejar vacío para desconectar)
+                  </label>
+                  <input
+                    type="text"
+                    value={formEdicion.telefonoWhatsapp}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, telefonoWhatsapp: e.target.value }))
+                    }
+                    placeholder="+54 9 11 1234-5678"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Cuota Mensual Base (ARS) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={formEdicion.cuotaMensualBase}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, cuotaMensualBase: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Día de vencimiento (1 al 28) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={28}
+                    required
+                    value={formEdicion.diaVencimientoDefault}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, diaVencimientoDefault: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Alias CBU / CVU *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formEdicion.aliasCbu}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, aliasCbu: e.target.value.toUpperCase() }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Banco / Billetera Principal *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formEdicion.bancoPrincipal}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, bancoPrincipal: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    CBU / CVU
+                  </label>
+                  <input
+                    type="text"
+                    value={formEdicion.cbuCvu}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, cbuCvu: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setDojoEnEdicion(null)}
+                  disabled={guardandoEdicion}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={guardandoEdicion}
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {guardandoEdicion ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  <span>Guardar Cambios</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL DAR DE ALTA NUEVO DOJO + USUARIO ADMINISTRADOR                */}
+      {/* =================================================================== */}
       {modalAltaAbierto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
           <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
@@ -511,6 +788,21 @@ export default function SuperAdminPage() {
                     />
                   </div>
 
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Correo Receptor de Notificaciones Bancarias (opcional)
+                    </label>
+                    <input
+                      type="email"
+                      value={formAlta.emailReceptor}
+                      onChange={(e) =>
+                        setFormAlta((p) => ({ ...p, emailReceptor: e.target.value }))
+                      }
+                      placeholder={`Por defecto: pagos+${formAlta.slug || 'slug'}@tatamipay.app`}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Cuota Mensual Base (ARS) *
@@ -528,6 +820,21 @@ export default function SuperAdminPage() {
                   </div>
 
                   <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      WhatsApp del Dojo (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={formAlta.telefonoWhatsapp}
+                      onChange={(e) =>
+                        setFormAlta((p) => ({ ...p, telefonoWhatsapp: e.target.value }))
+                      }
+                      placeholder="+54 9 11 1234-5678"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       CBU / CVU (opcional)
                     </label>

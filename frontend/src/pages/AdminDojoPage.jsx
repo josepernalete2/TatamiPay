@@ -125,6 +125,18 @@ export default function AdminDojoPage() {
     window.print();
   };
 
+  const construirUrlWhatsappAlumno = (alumno) => {
+    if (!dashboard?.dojo) return null;
+    const telefonoAlumnoLimpio = String(alumno?.telefono || '').replace(/\D/g, '');
+    if (telefonoAlumnoLimpio.length < 8) return null;
+    const mensaje = construirRecordatorioWhatsApp({
+      alumno,
+      dojo: dashboard.dojo,
+      periodo: dashboard.periodo,
+    });
+    return `https://wa.me/${telefonoAlumnoLimpio}?text=${encodeURIComponent(mensaje)}`;
+  };
+
   const handleCopiarRecordatorioWhatsApp = async (alumno) => {
     if (!dashboard?.dojo) return;
     const mensaje = construirRecordatorioWhatsApp({
@@ -693,6 +705,9 @@ export default function AdminDojoPage() {
                           cuota?.ultimoComprobante?.estadoValidacion === 'DISCREPANCIA';
                         const mostrarRecordatorioWA =
                           estado === 'PENDIENTE' || estado === 'VENCIDA';
+                        const urlWaDirecto = mostrarRecordatorioWA
+                          ? construirUrlWhatsappAlumno(alumno)
+                          : null;
 
                         return (
                           <tr key={alumno.id} className="transition hover:bg-slate-50/80">
@@ -761,15 +776,31 @@ export default function AdminDojoPage() {
                             <td className="whitespace-nowrap px-5 py-4 text-right print:hidden">
                               <div className="inline-flex items-center justify-end gap-1.5">
                                 {mostrarRecordatorioWA && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopiarRecordatorioWhatsApp(alumno)}
-                                    title="Copiar recordatorio de pago listo para WhatsApp"
-                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
-                                  >
-                                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                                    <span>Recordatorio WhatsApp</span>
-                                  </button>
+                                  <div className="inline-flex items-center">
+                                    {urlWaDirecto ? (
+                                      <a
+                                        href={urlWaDirecto}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title={`Abrir WhatsApp de ${alumno.nombreCompleto} con el recordatorio listo`}
+                                        className="inline-flex items-center gap-1 rounded-l-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                                      >
+                                        <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                        <span>WhatsApp</span>
+                                      </a>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopiarRecordatorioWhatsApp(alumno)}
+                                      title="Copiar mensaje de recordatorio al portapapeles"
+                                      className={`inline-flex items-center gap-1 border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 ${
+                                        urlWaDirecto ? '-ml-px rounded-r-lg' : 'rounded-lg'
+                                      }`}
+                                    >
+                                      <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                                      {!urlWaDirecto && <span>Copiar aviso</span>}
+                                    </button>
+                                  </div>
                                 )}
 
                                 <button

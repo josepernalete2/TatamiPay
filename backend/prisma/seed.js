@@ -26,6 +26,7 @@ async function main() {
       cbuCvu: '0000003100084920174625',
       bancoPrincipal: 'Mercado Pago / Transferencia',
       emailReceptor: 'pagos+tauro@tatamipay.app',
+      telefonoWhatsapp: null,
       cuotaMensualBase: 35000,
       diaVencimientoDefault: 10,
       activo: true,

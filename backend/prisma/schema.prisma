@@ -37,6 +37,7 @@ model Dojo {
   cbuCvu                String
   bancoPrincipal        String
   emailReceptor         String
+  telefonoWhatsapp      String?
   cuotaMensualBase      Decimal  @db.Decimal(12, 2)
   diaVencimientoDefault Int      @default(10)
   activo                Boolean  @default(true)

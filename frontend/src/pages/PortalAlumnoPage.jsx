@@ -10,6 +10,7 @@ import {
   Copy,
   FileUp,
   Loader2,
+  MessageCircle,
   Search,
   ShieldCheck,
   UploadCloud,
@@ -211,6 +212,30 @@ export default function PortalAlumnoPage() {
   const cuotaActualEstado = alumnoEncontrado?.cuotaActual?.estado;
   const cfgEstadoActual =
     (cuotaActualEstado && ESTADOS_CUOTA_UI[cuotaActualEstado]) || ESTADOS_CUOTA_UI.PENDIENTE;
+
+  const digitosWhatsappDojo = String(dojoInfo?.telefonoWhatsapp || '').replace(/\D/g, '');
+  const urlNotificarWhatsappDojo =
+    resultadoEnvio && digitosWhatsappDojo.length >= 8
+      ? (() => {
+          const nombreDojo = dojoInfo?.nombre || 'Dojo';
+          const nombreAlumno = resultadoEnvio.alumno?.nombreCompleto || '';
+          const dniAlumno = formatearDNI(resultadoEnvio.alumno?.dni);
+          const periodoCuota = formatearPeriodo(
+            resultadoEnvio.cuota?.mes,
+            resultadoEnvio.cuota?.anio
+          );
+          const montoTexto = formatearARS(resultadoEnvio.comprobante?.montoDetectado);
+          const opTexto = resultadoEnvio.comprobante?.numeroOperacionDetectado
+            ? ` (Operación #${resultadoEnvio.comprobante.numeroOperacionDetectado})`
+            : '';
+          const estadoTexto = resultadoEnvio.conciliadoAutomaticamente
+            ? 'Ya quedó conciliado automáticamente.'
+            : 'Ya subí el comprobante para validación.';
+
+          const mensaje = `¡Hola ${nombreDojo}! 🥋 Soy *${nombreAlumno}* (DNI ${dniAlumno}). Te aviso que acabo de enviar mi comprobante de la cuota ${periodoCuota} por *${montoTexto}*${opTexto} en TatamiPay. ${estadoTexto}`;
+          return `https://wa.me/${digitosWhatsappDojo}?text=${encodeURIComponent(mensaje)}`;
+        })()
+      : null;
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-100 to-slate-50 px-4 py-8">
@@ -589,13 +614,27 @@ export default function PortalAlumnoPage() {
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={reiniciarPortal}
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-              >
-                Volver al inicio del portal
-              </button>
+              <div className="space-y-2.5">
+                {urlNotificarWhatsappDojo && (
+                  <a
+                    href={urlNotificarWhatsappDojo}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-emerald-600 bg-emerald-50 px-4 py-3 text-xs font-extrabold text-emerald-800 shadow-sm transition hover:bg-emerald-100"
+                  >
+                    <MessageCircle className="h-4 w-4 text-emerald-600" />
+                    <span>Notificar por WhatsApp al Dojo</span>
+                  </a>
+                )}
+
+                <button
+                  type="button"
+                  onClick={reiniciarPortal}
+                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+                >
+                  Volver al inicio del portal
+                </button>
+              </div>
             </div>
           )}
         </div>

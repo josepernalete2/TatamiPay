@@ -108,6 +108,13 @@ export const api = {
     });
   },
 
+  superadminEditarDojo(dojoId, payload) {
+    return request(`/api/superadmin/dojos/${dojoId}`, {
+      method: 'PATCH',
+      body: payload,
+    });
+  },
+
   superadminCambiarEstadoDojo(dojoId, activo) {
     return request(`/api/superadmin/dojos/${dojoId}/estado`, {
       method: 'PATCH',

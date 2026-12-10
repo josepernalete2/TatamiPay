@@ -19,6 +19,7 @@ export async function obtenerInfoPublicaDojo(req, res) {
       aliasCbu: dojo.aliasCbu,
       cbuCvu: dojo.cbuCvu,
       bancoPrincipal: dojo.bancoPrincipal,
+      telefonoWhatsapp: dojo.telefonoWhatsapp,
       cuotaMensualBase: Number(dojo.cuotaMensualBase),
       diaVencimientoDefault: dojo.diaVencimientoDefault,
     },

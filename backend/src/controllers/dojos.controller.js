@@ -135,6 +135,7 @@ export async function obtenerDashboardDojo(req, res, next) {
         cbuCvu: dojo.cbuCvu,
         bancoPrincipal: dojo.bancoPrincipal,
         emailReceptor: dojo.emailReceptor,
+        telefonoWhatsapp: dojo.telefonoWhatsapp,
         cuotaMensualBase: Number(dojo.cuotaMensualBase),
         diaVencimientoDefault: dojo.diaVencimientoDefault,
       },
@@ -339,7 +340,19 @@ export async function actualizarConfiguracionDojo(req, res, next) {
     }
 
     if (body.emailReceptor !== undefined) {
-      data.emailReceptor = String(body.emailReceptor).trim().toLowerCase();
+      const correoLimpio = String(body.emailReceptor).trim().toLowerCase();
+      if (!correoLimpio || !correoLimpio.includes('@')) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Ingresá un correo receptor válido para las notificaciones bancarias.',
+        });
+      }
+      data.emailReceptor = correoLimpio;
+    }
+
+    if (body.telefonoWhatsapp !== undefined) {
+      const telLimpio = body.telefonoWhatsapp === null ? '' : String(body.telefonoWhatsapp).trim();
+      data.telefonoWhatsapp = telLimpio || null;
     }
 
     if (body.cuotaMensualBase !== undefined) {

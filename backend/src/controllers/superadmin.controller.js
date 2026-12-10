@@ -58,6 +58,7 @@ export async function listarDojosSuperAdmin(_req, res, next) {
         cbuCvu: d.cbuCvu,
         bancoPrincipal: d.bancoPrincipal,
         emailReceptor: d.emailReceptor,
+        telefonoWhatsapp: d.telefonoWhatsapp,
         cuotaMensualBase: Number(d.cuotaMensualBase),
         diaVencimientoDefault: d.diaVencimientoDefault,
         activo: d.activo,
@@ -100,6 +101,7 @@ export async function crearDojoYAdmin(req, res, next) {
       cuotaMensualBase = 35000,
       diaVencimientoDefault = 10,
       emailReceptor,
+      telefonoWhatsapp,
       adminNombre,
       adminEmail,
       adminPassword,
@@ -162,6 +164,10 @@ export async function crearDojoYAdmin(req, res, next) {
           cbuCvu: String(cbuCvu).trim(),
           bancoPrincipal: String(bancoPrincipal).trim(),
           emailReceptor: correoReceptorFinal,
+          telefonoWhatsapp:
+            telefonoWhatsapp && String(telefonoWhatsapp).trim()
+              ? String(telefonoWhatsapp).trim()
+              : null,
           cuotaMensualBase: Number(cuotaMensualBase) || 35000,
           diaVencimientoDefault: Number.parseInt(diaVencimientoDefault, 10) || 10,
           activo: true,
@@ -194,6 +200,92 @@ export async function crearDojoYAdmin(req, res, next) {
         nombre: nuevoAdmin.nombre,
         email: nuevoAdmin.email,
         rol: nuevoAdmin.rol,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * PATCH /api/superadmin/dojos/:dojoId
+ * Permite al SuperAdmin editar parámetros de cualquier dojo (nombre, emailReceptor, telefonoWhatsapp, cuotaMensualBase, aliasCbu, bancoPrincipal).
+ */
+export async function editarDojoSuperAdmin(req, res, next) {
+  try {
+    const { dojoId } = req.params;
+    const body = req.body || {};
+    const data = {};
+
+    if (body.nombre !== undefined) {
+      const nombreLimpio = String(body.nombre).trim();
+      if (!nombreLimpio) {
+        return res.status(400).json({ ok: false, error: 'El nombre del dojo no puede estar vacío.' });
+      }
+      data.nombre = nombreLimpio;
+    }
+
+    if (body.emailReceptor !== undefined) {
+      const correoLimpio = String(body.emailReceptor).trim().toLowerCase();
+      if (!correoLimpio || !correoLimpio.includes('@')) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Ingresá un correo receptor válido.',
+        });
+      }
+      data.emailReceptor = correoLimpio;
+    }
+
+    if (body.telefonoWhatsapp !== undefined) {
+      const telLimpio = body.telefonoWhatsapp === null ? '' : String(body.telefonoWhatsapp).trim();
+      data.telefonoWhatsapp = telLimpio || null;
+    }
+
+    if (body.cuotaMensualBase !== undefined) {
+      const monto = Number(body.cuotaMensualBase);
+      if (!Number.isFinite(monto) || monto <= 0) {
+        return res.status(400).json({
+          ok: false,
+          error: 'La cuota mensual base debe ser un monto mayor a 0 ARS.',
+        });
+      }
+      data.cuotaMensualBase = monto;
+    }
+
+    if (body.aliasCbu !== undefined) {
+      data.aliasCbu = String(body.aliasCbu).trim().toUpperCase();
+    }
+
+    if (body.cbuCvu !== undefined) {
+      data.cbuCvu = String(body.cbuCvu).trim();
+    }
+
+    if (body.bancoPrincipal !== undefined) {
+      data.bancoPrincipal = String(body.bancoPrincipal).trim();
+    }
+
+    if (body.diaVencimientoDefault !== undefined) {
+      const dia = Number.parseInt(body.diaVencimientoDefault, 10);
+      if (!Number.isInteger(dia) || dia < 1 || dia > 28) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El día de vencimiento debe estar entre 1 y 28.',
+        });
+      }
+      data.diaVencimientoDefault = dia;
+    }
+
+    const dojoActualizado = await prisma.dojo.update({
+      where: { id: dojoId },
+      data,
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: `Datos de "${dojoActualizado.nombre}" actualizados correctamente.`,
+      dojo: {
+        ...dojoActualizado,
+        cuotaMensualBase: Number(dojoActualizado.cuotaMensualBase),
       },
     });
   } catch (error) {

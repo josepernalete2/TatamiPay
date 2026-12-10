@@ -6,6 +6,11 @@ import {
   parsearMontoFormatoAR,
   parsearNotificacionBancariaAR,
 } from '../src/services/conciliacion.service.js';
+import {
+  extraerDireccionesDestinatario,
+  extraerSlugsDesdeDestinatarios,
+  iniciarImapListener,
+} from '../src/services/imapListener.service.js';
 
 test('parsearMontoFormatoAR soporta formatos monetarios argentinos', () => {
   assert.equal(parsearMontoFormatoAR('$ 35.000,00'), 35000);
@@ -102,4 +107,40 @@ test('evaluarCoincidenciaIdentidad detecta alumno titular y titularesAlternativo
     alumno
   );
   assert.equal(noMatch.coincide, false);
+});
+
+test('imapListener: enruta destinatarios multi-dojo (+slug@ y headers de reenvío) y arranca seguro sin credenciales', () => {
+  const headersMock = new Map([
+    ['delivered-to', 'pagos+gracie-palermo@tatamipay.app'],
+    ['x-forwarded-to', 'recepcion+dojo-rosario@gmail.com'],
+  ]);
+
+  const parsedMailMock = {
+    to: {
+      value: [
+        { address: 'pagos+tauro@tatamipay.app' },
+        { address: 'pagos.bushido-mendoza@tatamipay.app' },
+        { address: 'pagos+tigre-mma@tatamipay.app' },
+      ],
+    },
+    headers: headersMock,
+  };
+
+  const direcciones = extraerDireccionesDestinatario(parsedMailMock);
+  assert.equal(direcciones.length, 5);
+
+  const slugs = extraerSlugsDesdeDestinatarios(direcciones);
+  assert.deepEqual(slugs.sort(), [
+    'bushido-mendoza',
+    'dojo-rosario',
+    'gracie-palermo',
+    'tauro',
+    'tigre-mma',
+  ]);
+
+  // Sin IMAP_USER / IMAP_PASS definidos no debe fallar ni lanzar excepción
+  delete process.env.IMAP_USER;
+  delete process.env.IMAP_PASS;
+  const estado = iniciarImapListener();
+  assert.equal(estado.activo, false);
 });
