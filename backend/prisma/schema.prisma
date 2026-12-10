@@ -30,18 +30,22 @@ enum RolUsuario {
 }
 
 model Dojo {
-  id                    String   @id @default(uuid())
-  nombre                String
-  slug                  String   @unique
-  aliasCbu              String
-  cbuCvu                String
-  bancoPrincipal        String
-  emailReceptor         String
-  telefonoWhatsapp      String?
-  cuotaMensualBase      Decimal  @db.Decimal(12, 2)
-  diaVencimientoDefault Int      @default(10)
-  activo                Boolean  @default(true)
-  createdAt             DateTime @default(now())
+  id                       String   @id @default(uuid())
+  nombre                   String
+  slug                     String   @unique
+  pais                     String   @default("VE")
+  moneda                   String   @default("USD")
+  identificadorFiscalLabel String   @default("Cédula / RIF")
+  datosTransferenciaLabel  String   @default("Pago Móvil / Cuenta Bancaria")
+  aliasCbu                 String
+  cbuCvu                   String
+  bancoPrincipal           String
+  emailReceptor            String
+  telefonoWhatsapp         String?
+  cuotaMensualBase         Decimal  @db.Decimal(12, 2)
+  diaVencimientoDefault    Int      @default(10)
+  activo                   Boolean  @default(true)
+  createdAt                DateTime @default(now())
 
   usuarios             Usuario[]
   alumnos              Alumno[]
@@ -113,6 +117,7 @@ model MovimientoBancario {
   id                String   @id @default(uuid())
   dojoId            String
   bancoOrigen       String
+  moneda            String   @default("USD")
   monto             Decimal  @db.Decimal(12, 2)
   remitenteNombre   String
   remitenteCuitCuil String?

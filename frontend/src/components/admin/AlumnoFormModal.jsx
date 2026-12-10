@@ -1,16 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Plus, UserPlus, Users, X } from 'lucide-react';
+import { obtenerPresetPais } from '../../utils/formatters.js';
 
 export default function AlumnoFormModal({
   isOpen,
   onClose,
   alumnoEditar,
+  dojo,
   diaVencimientoDefault = 10,
   onGuardar,
 }) {
+  const preset = obtenerPresetPais(dojo?.pais || 'VE');
+  const labelDocumento = dojo?.identificadorFiscalLabel || preset.identificadorFiscalLabel;
+
   const [nombreCompleto, setNombreCompleto] = useState('');
   const [dni, setDni] = useState('');
-  const [telefono, setTelefono] = useState('+54 9 11 ');
+  const [telefono, setTelefono] = useState('');
   const [email, setEmail] = useState('');
   const [diaVencimientoPersonal, setDiaVencimientoPersonal] = useState('');
   const [titularesAlternativos, setTitularesAlternativos] = useState([]);
@@ -21,7 +26,7 @@ export default function AlumnoFormModal({
     if (alumnoEditar) {
       setNombreCompleto(alumnoEditar.nombreCompleto || '');
       setDni(alumnoEditar.dni || '');
-      setTelefono(alumnoEditar.telefono || '+54 9 11 ');
+      setTelefono(alumnoEditar.telefono || '');
       setEmail(alumnoEditar.email || '');
       setDiaVencimientoPersonal(
         alumnoEditar.diaVencimientoPersonal !== null &&
@@ -37,7 +42,7 @@ export default function AlumnoFormModal({
     } else {
       setNombreCompleto('');
       setDni('');
-      setTelefono('+54 9 11 ');
+      setTelefono('');
       setEmail('');
       setDiaVencimientoPersonal('');
       setTitularesAlternativos([]);
@@ -71,7 +76,6 @@ export default function AlumnoFormModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    // Si quedó texto sin presionar Enter en el campo de titular alternativo, sumarlo también
     const listaFinalTitulares = [...titularesAlternativos];
     if (inputTitular.trim()) {
       const extra = inputTitular.trim();
@@ -84,7 +88,7 @@ export default function AlumnoFormModal({
     try {
       await onGuardar({
         nombreCompleto: nombreCompleto.trim(),
-        dni: dni.replace(/\D/g, ''),
+        dni: dni.trim(),
         telefono: telefono.trim(),
         email: email.trim(),
         diaVencimientoPersonal:
@@ -108,10 +112,10 @@ export default function AlumnoFormModal({
             </div>
             <div>
               <h3 className="text-base font-bold">
-                {alumnoEditar ? 'Editar Alumno' : 'Inscribir Nuevo Alumno'}
+                {alumnoEditar ? 'Editar Alumno' : 'Cargar Nuevo Alumno'}
               </h3>
               <p className="text-xs text-slate-400">
-                Configurá sus datos y familiares pagadores para conciliación automática
+                Registrá sus datos y familiares pagadores para conciliación automática
               </p>
             </div>
           </div>
@@ -135,36 +139,35 @@ export default function AlumnoFormModal({
                 required
                 value={nombreCompleto}
                 onChange={(e) => setNombreCompleto(e.target.value)}
-                placeholder="Ej: Tomás Ignacio Cabrera"
+                placeholder="Ej: Carlos Eduardo Rivas"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                DNI (sin puntos) *
+                {labelDocumento} *
               </label>
               <input
                 type="text"
                 required
-                inputMode="numeric"
                 value={dni}
                 onChange={(e) => setDni(e.target.value)}
-                placeholder="Ej: 41298734"
+                placeholder={preset.placeholderDocumento}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                WhatsApp / Teléfono (AR) *
+                WhatsApp / Teléfono *
               </label>
               <input
                 type="text"
                 required
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value)}
-                placeholder="+54 9 11 5432-8910"
+                placeholder={preset.placeholderTelefono}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
@@ -178,7 +181,7 @@ export default function AlumnoFormModal({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="alumno@gmail.com"
+                placeholder="alumno@correo.com"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
@@ -199,20 +202,19 @@ export default function AlumnoFormModal({
             </div>
           </div>
 
-          {/* Campo dinámico de Chips: Titulares Alternativos */}
+          {/* Campo dinámico de Chips: Pagadores Alternativos */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="flex items-center gap-1.5">
               <Users className="h-4 w-4 text-emerald-600" />
               <label className="text-xs font-bold text-slate-800">
-                Pagadores Alternativos (Mamá, Papá, Pareja o CUIT/CUIL)
+                Pagadores Alternativos (Mamá, Papá, Pareja o {labelDocumento})
               </label>
             </div>
             <p className="mt-0.5 text-[11px] text-slate-500">
-              Si otra persona suele transferir la cuota por este alumno, anotá su nombre completo o
-              CUIT acá para que el sistema reconozca el pago solo.
+              Si otra persona suele transferir o hacer Pago Móvil / Zelle por este alumno, anotá su
+              nombre o documento acá para que el sistema reconozca el pago solo.
             </p>
 
-            {/* Chips cargados */}
             {titularesAlternativos.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {titularesAlternativos.map((titular) => (
@@ -234,14 +236,13 @@ export default function AlumnoFormModal({
               </div>
             )}
 
-            {/* Input para agregar nuevo chip */}
             <div className="mt-3 flex gap-2">
               <input
                 type="text"
                 value={inputTitular}
                 onChange={(e) => setInputTitular(e.target.value)}
                 onKeyDown={handleKeyDownChip}
-                placeholder="Ej: Marta Susana Quiroga o 27-21458930-4 (Enter para agregar)"
+                placeholder={preset.placeholderPagadorAlt}
                 className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
               <button

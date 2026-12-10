@@ -1,13 +1,13 @@
 import prisma from '../lib/prisma.js';
 import {
   conciliarPagos,
-  parsearMontoFormatoAR,
-  parsearNotificacionBancariaAR,
+  parsearMontoUniversal,
+  parsearNotificacionBancariaUniversal,
 } from '../services/conciliacion.service.js';
 
 /**
  * GET /api/public/:slugDojo/info
- * Devuelve los datos públicos de transferencia del Dojo (Alias, CBU/CVU, Banco) para mostrar al alumno.
+ * Devuelve los datos públicos de pago del Dojo adaptados a su país y moneda.
  */
 export async function obtenerInfoPublicaDojo(req, res) {
   const { dojo } = req;
@@ -16,6 +16,10 @@ export async function obtenerInfoPublicaDojo(req, res) {
     dojo: {
       nombre: dojo.nombre,
       slug: dojo.slug,
+      pais: dojo.pais,
+      moneda: dojo.moneda,
+      identificadorFiscalLabel: dojo.identificadorFiscalLabel,
+      datosTransferenciaLabel: dojo.datosTransferenciaLabel,
       aliasCbu: dojo.aliasCbu,
       cbuCvu: dojo.cbuCvu,
       bancoPrincipal: dojo.bancoPrincipal,
@@ -42,6 +46,7 @@ export async function buscarAlumnoPublico(req, res, next) {
       });
     }
 
+    const docNormalizado = queryRaw.toUpperCase().replace(/[\s.]/g, '');
     const soloNumeros = queryRaw.replace(/\D/g, '');
 
     const ahora = new Date();
@@ -53,6 +58,7 @@ export async function buscarAlumnoPublico(req, res, next) {
         dojoId: dojo.id,
         activo: true,
         OR: [
+          { dni: { contains: docNormalizado, mode: 'insensitive' } },
           ...(soloNumeros.length >= 4 ? [{ dni: { contains: soloNumeros } }] : []),
           { nombreCompleto: { contains: queryRaw, mode: 'insensitive' } },
         ],
@@ -127,9 +133,16 @@ export async function subirComprobantePublico(req, res, next) {
         where: { id: String(body.alumnoId), dojoId: dojo.id },
       });
     } else if (body.dni) {
-      const dniLimpio = String(body.dni).replace(/\D/g, '');
+      const docNorm = String(body.dni).trim().toUpperCase().replace(/[\s.]/g, '');
+      const dniDigitos = String(body.dni).replace(/\D/g, '');
       alumno = await prisma.alumno.findFirst({
-        where: { dojoId: dojo.id, dni: dniLimpio },
+        where: {
+          dojoId: dojo.id,
+          OR: [
+            { dni: { equals: docNorm, mode: 'insensitive' } },
+            ...(dniDigitos.length >= 5 ? [{ dni: { contains: dniDigitos } }] : []),
+          ],
+        },
       });
     } else if (body.nombre || body.busqueda) {
       const termino = String(body.nombre || body.busqueda).trim();
@@ -212,11 +225,14 @@ export async function subirComprobantePublico(req, res, next) {
     // 3. Extraer metadatos del comprobante (directos o desde texto OCR opcional `textoComprobante`)
     let datosDesdeTexto = null;
     if (body.textoComprobante && String(body.textoComprobante).trim()) {
-      datosDesdeTexto = parsearNotificacionBancariaAR(String(body.textoComprobante));
+      datosDesdeTexto = parsearNotificacionBancariaUniversal(String(body.textoComprobante), {
+        pais: dojo.pais,
+        moneda: dojo.moneda,
+      });
     }
 
     const montoDetectado =
-      parsearMontoFormatoAR(body.montoDetectado ?? body.monto) ??
+      parsearMontoUniversal(body.montoDetectado ?? body.monto) ??
       datosDesdeTexto?.monto ??
       Number(cuota.montoEsperado);
 

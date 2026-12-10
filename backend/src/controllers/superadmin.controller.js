@@ -10,6 +10,28 @@ function normalizarSlug(texto) {
     .replace(/^-+|-+$/g, '');
 }
 
+function obtenerDefaultsRegionales(pais = 'VE') {
+  if (pais === 'AR') {
+    return {
+      moneda: 'ARS',
+      identificadorFiscalLabel: 'DNI / CUIT',
+      datosTransferenciaLabel: 'Alias / CBU / CVU',
+    };
+  }
+  if (pais === 'UNIVERSAL') {
+    return {
+      moneda: 'USD',
+      identificadorFiscalLabel: 'Documento / ID',
+      datosTransferenciaLabel: 'Cuenta Bancaria / Método de Pago',
+    };
+  }
+  return {
+    moneda: 'USD',
+    identificadorFiscalLabel: 'Cédula / RIF',
+    datosTransferenciaLabel: 'Pago Móvil / Cuenta Bancaria',
+  };
+}
+
 /**
  * GET /api/superadmin/dojos
  * Devuelve KPIs globales de la red TatamiPay y el listado completo de dojos con métricas.
@@ -54,6 +76,10 @@ export async function listarDojosSuperAdmin(_req, res, next) {
         id: d.id,
         nombre: d.nombre,
         slug: d.slug,
+        pais: d.pais,
+        moneda: d.moneda,
+        identificadorFiscalLabel: d.identificadorFiscalLabel,
+        datosTransferenciaLabel: d.datosTransferenciaLabel,
         aliasCbu: d.aliasCbu,
         cbuCvu: d.cbuCvu,
         bancoPrincipal: d.bancoPrincipal,
@@ -95,10 +121,14 @@ export async function crearDojoYAdmin(req, res, next) {
     const {
       nombre,
       slug,
+      pais = 'VE',
+      moneda,
+      identificadorFiscalLabel,
+      datosTransferenciaLabel,
       aliasCbu,
-      cbuCvu = '0000000000000000000000',
-      bancoPrincipal = 'Mercado Pago / Transferencia',
-      cuotaMensualBase = 35000,
+      cbuCvu = '',
+      bancoPrincipal = 'Banesco / Pago Móvil / Zelle',
+      cuotaMensualBase = 30,
       diaVencimientoDefault = 10,
       emailReceptor,
       telefonoWhatsapp,
@@ -151,24 +181,43 @@ export async function crearDojoYAdmin(req, res, next) {
       });
     }
 
+    const paisNorm = ['VE', 'AR', 'UNIVERSAL'].includes(String(pais).toUpperCase())
+      ? String(pais).toUpperCase()
+      : 'VE';
+    const defaultsPais = obtenerDefaultsRegionales(paisNorm);
+    const monedaNorm =
+      (moneda && String(moneda).trim().toUpperCase()) || defaultsPais.moneda;
+    const labelDocFinal =
+      (identificadorFiscalLabel && String(identificadorFiscalLabel).trim()) ||
+      defaultsPais.identificadorFiscalLabel;
+    const labelTransfFinal =
+      (datosTransferenciaLabel && String(datosTransferenciaLabel).trim()) ||
+      defaultsPais.datosTransferenciaLabel;
+
     const passwordHash = await bcrypt.hash(String(adminPassword), 10);
     const correoReceptorFinal =
-      (emailReceptor && String(emailReceptor).trim()) || `pagos+${slugFinal}@tatamipay.app`;
+      (emailReceptor && String(emailReceptor).trim()) ||
+      `tatamipay.pagos+${slugFinal}@gmail.com`;
 
     const { nuevoDojo, nuevoAdmin } = await prisma.$transaction(async (tx) => {
+      const aliasTrim = String(aliasCbu).trim();
       const dojoCreado = await tx.dojo.create({
         data: {
           nombre: String(nombre).trim(),
           slug: slugFinal,
-          aliasCbu: String(aliasCbu).trim().toUpperCase(),
-          cbuCvu: String(cbuCvu).trim(),
+          pais: paisNorm,
+          moneda: monedaNorm,
+          identificadorFiscalLabel: labelDocFinal,
+          datosTransferenciaLabel: labelTransfFinal,
+          aliasCbu: paisNorm === 'AR' ? aliasTrim.toUpperCase() : aliasTrim,
+          cbuCvu: String(cbuCvu || '').trim(),
           bancoPrincipal: String(bancoPrincipal).trim(),
           emailReceptor: correoReceptorFinal,
           telefonoWhatsapp:
             telefonoWhatsapp && String(telefonoWhatsapp).trim()
               ? String(telefonoWhatsapp).trim()
               : null,
-          cuotaMensualBase: Number(cuotaMensualBase) || 35000,
+          cuotaMensualBase: Number(cuotaMensualBase) || 30,
           diaVencimientoDefault: Number.parseInt(diaVencimientoDefault, 10) || 10,
           activo: true,
         },
@@ -252,8 +301,31 @@ export async function editarDojoSuperAdmin(req, res, next) {
       data.cuotaMensualBase = monto;
     }
 
+    if (body.pais !== undefined) {
+      const p = String(body.pais).trim().toUpperCase();
+      if (['VE', 'AR', 'UNIVERSAL'].includes(p)) {
+        data.pais = p;
+      }
+    }
+
+    if (body.moneda !== undefined) {
+      const m = String(body.moneda).trim().toUpperCase();
+      if (m.length >= 2 && m.length <= 6) {
+        data.moneda = m;
+      }
+    }
+
+    if (body.identificadorFiscalLabel !== undefined && String(body.identificadorFiscalLabel).trim()) {
+      data.identificadorFiscalLabel = String(body.identificadorFiscalLabel).trim();
+    }
+
+    if (body.datosTransferenciaLabel !== undefined && String(body.datosTransferenciaLabel).trim()) {
+      data.datosTransferenciaLabel = String(body.datosTransferenciaLabel).trim();
+    }
+
     if (body.aliasCbu !== undefined) {
-      data.aliasCbu = String(body.aliasCbu).trim().toUpperCase();
+      const aliasTrim = String(body.aliasCbu).trim();
+      data.aliasCbu = data.pais === 'AR' ? aliasTrim.toUpperCase() : aliasTrim;
     }
 
     if (body.cbuCvu !== undefined) {

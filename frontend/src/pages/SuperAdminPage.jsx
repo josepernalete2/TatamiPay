@@ -22,7 +22,13 @@ import {
 } from 'lucide-react';
 import api from '../services/api.js';
 import { useToast } from '../context/ToastContext.jsx';
-import { formatearARS, formatearFechaAR } from '../utils/formatters.js';
+import {
+  MONEDAS_SOPORTADAS,
+  PRESETS_PAIS,
+  formatCurrency,
+  formatearFechaAR,
+  obtenerPresetPais,
+} from '../utils/formatters.js';
 import AppTopBar from '../components/AppTopBar.jsx';
 
 function slugifyNombre(texto) {
@@ -47,14 +53,16 @@ export default function SuperAdminPage() {
   const [guardandoAlta, setGuardandoAlta] = useState(false);
   const [slugEditadoManual, setSlugEditadoManual] = useState(false);
   const [formAlta, setFormAlta] = useState({
+    pais: 'VE',
+    moneda: 'USD',
     nombre: '',
     slug: '',
     aliasCbu: '',
     cbuCvu: '',
-    bancoPrincipal: 'Mercado Pago / Transferencia',
+    bancoPrincipal: 'Banesco / Pago Móvil / Zelle',
     emailReceptor: '',
     telefonoWhatsapp: '',
-    cuotaMensualBase: '35000',
+    cuotaMensualBase: '30',
     diaVencimientoDefault: '10',
     adminNombre: '',
     adminEmail: '',
@@ -65,10 +73,12 @@ export default function SuperAdminPage() {
   const [dojoEnEdicion, setDojoEnEdicion] = useState(null);
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [formEdicion, setFormEdicion] = useState({
+    pais: 'VE',
+    moneda: 'USD',
     nombre: '',
     emailReceptor: '',
     telefonoWhatsapp: '',
-    cuotaMensualBase: '35000',
+    cuotaMensualBase: '30',
     diaVencimientoDefault: '10',
     aliasCbu: '',
     cbuCvu: '',
@@ -131,14 +141,16 @@ export default function SuperAdminPage() {
 
   const abrirModalAlta = () => {
     setFormAlta({
+      pais: 'VE',
+      moneda: 'USD',
       nombre: '',
       slug: '',
       aliasCbu: '',
       cbuCvu: '',
-      bancoPrincipal: 'Mercado Pago / Transferencia',
+      bancoPrincipal: 'Banesco / Pago Móvil / Zelle',
       emailReceptor: '',
       telefonoWhatsapp: '',
-      cuotaMensualBase: '35000',
+      cuotaMensualBase: '30',
       diaVencimientoDefault: '10',
       adminNombre: '',
       adminEmail: '',
@@ -199,10 +211,12 @@ export default function SuperAdminPage() {
   const abrirModalEdicion = (dojo) => {
     setDojoEnEdicion(dojo);
     setFormEdicion({
+      pais: dojo.pais || 'VE',
+      moneda: dojo.moneda || 'USD',
       nombre: dojo.nombre || '',
       emailReceptor: dojo.emailReceptor || '',
       telefonoWhatsapp: dojo.telefonoWhatsapp || '',
-      cuotaMensualBase: String(dojo.cuotaMensualBase ?? '35000'),
+      cuotaMensualBase: String(dojo.cuotaMensualBase ?? '30'),
       diaVencimientoDefault: String(dojo.diaVencimientoDefault ?? '10'),
       aliasCbu: dojo.aliasCbu || '',
       cbuCvu: dojo.cbuCvu || '',
@@ -214,9 +228,14 @@ export default function SuperAdminPage() {
     e.preventDefault();
     if (!dojoEnEdicion) return;
 
+    const presetEdicion = obtenerPresetPais(formEdicion.pais);
     setGuardandoEdicion(true);
     try {
       await api.superadminEditarDojo(dojoEnEdicion.id, {
+        pais: formEdicion.pais,
+        moneda: formEdicion.moneda,
+        identificadorFiscalLabel: presetEdicion.identificadorFiscalLabel,
+        datosTransferenciaLabel: presetEdicion.datosTransferenciaLabel,
         nombre: formEdicion.nombre.trim(),
         emailReceptor: formEdicion.emailReceptor.trim().toLowerCase(),
         telefonoWhatsapp: formEdicion.telefonoWhatsapp.trim()
@@ -224,7 +243,10 @@ export default function SuperAdminPage() {
           : null,
         cuotaMensualBase: Number(formEdicion.cuotaMensualBase),
         diaVencimientoDefault: Number.parseInt(formEdicion.diaVencimientoDefault, 10) || 10,
-        aliasCbu: formEdicion.aliasCbu.trim().toUpperCase(),
+        aliasCbu:
+          formEdicion.pais === 'AR'
+            ? formEdicion.aliasCbu.trim().toUpperCase()
+            : formEdicion.aliasCbu.trim(),
         cbuCvu: formEdicion.cbuCvu.trim(),
         bancoPrincipal: formEdicion.bancoPrincipal.trim(),
       });
@@ -349,17 +371,17 @@ export default function SuperAdminPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Volumen Total Conciliado (ARS)
+                    Operaciones Conciliadas
                   </span>
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-white">
                     <TrendingUp className="h-5 w-5" />
                   </div>
                 </div>
                 <p className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900">
-                  {formatearARS(kpis.volumenTotalConciliadoARS)}
+                  {formatCurrency(kpis.volumenTotalConciliadoARS ?? 0, 'USD', 'VE')}
                 </p>
                 <p className="mt-2 text-xs text-slate-500">
-                  Transferencias acreditadas y validadas en la red
+                  Volumen acumulado validado en la red
                 </p>
               </div>
             </div>
@@ -391,7 +413,7 @@ export default function SuperAdminPage() {
                       <th className="px-5 py-3.5">Correo Receptor & WhatsApp</th>
                       <th className="px-5 py-3.5">Banco & Alias</th>
                       <th className="px-5 py-3.5 text-center">Alumnos</th>
-                      <th className="px-5 py-3.5 text-right">Conciliado (ARS)</th>
+                      <th className="px-5 py-3.5 text-right">Conciliado / Cuota</th>
                       <th className="px-5 py-3.5">Suscripción</th>
                       <th className="px-5 py-3.5 text-right">Acciones</th>
                     </tr>
@@ -400,7 +422,12 @@ export default function SuperAdminPage() {
                     {dojosFiltrados.map((dojo) => (
                       <tr key={dojo.id} className="transition hover:bg-slate-50/80">
                         <td className="px-5 py-4">
-                          <p className="font-bold text-slate-900">{dojo.nombre}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="font-bold text-slate-900">{dojo.nombre}</p>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                              {obtenerPresetPais(dojo.pais).bandera} {dojo.moneda || 'USD'}
+                            </span>
+                          </div>
                           <p className="mt-0.5 font-mono text-xs text-emerald-700">
                             Link alumnos: /pagar/{dojo.slug}
                           </p>
@@ -446,10 +473,19 @@ export default function SuperAdminPage() {
 
                         <td className="whitespace-nowrap px-5 py-4 text-right">
                           <p className="font-bold text-slate-900">
-                            {formatearARS(dojo.volumenConciliadoARS)}
+                            {formatCurrency(
+                              dojo.volumenConciliadoARS,
+                              dojo.moneda || 'USD',
+                              dojo.pais || 'VE'
+                            )}
                           </p>
                           <p className="text-[11px] text-slate-500">
-                            Cuota: {formatearARS(dojo.cuotaMensualBase)}
+                            Cuota:{' '}
+                            {formatCurrency(
+                              dojo.cuotaMensualBase,
+                              dojo.moneda || 'USD',
+                              dojo.pais || 'VE'
+                            )}
                           </p>
                         </td>
 
@@ -541,6 +577,50 @@ export default function SuperAdminPage() {
               className="flex-1 space-y-4 overflow-y-auto p-6"
             >
               <div className="grid gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    País / Formato Regional *
+                  </label>
+                  <select
+                    value={formEdicion.pais}
+                    onChange={(e) => {
+                      const nuevoPais = e.target.value;
+                      const pr = obtenerPresetPais(nuevoPais);
+                      setFormEdicion((p) => ({
+                        ...p,
+                        pais: nuevoPais,
+                        moneda: pr.monedaDefault,
+                      }));
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    {Object.values(PRESETS_PAIS).map((pr) => (
+                      <option key={pr.codigo} value={pr.codigo}>
+                        {pr.bandera} {pr.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Moneda de Cobro *
+                  </label>
+                  <select
+                    value={formEdicion.moneda}
+                    onChange={(e) =>
+                      setFormEdicion((p) => ({ ...p, moneda: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  >
+                    {MONEDAS_SOPORTADAS.map((m) => (
+                      <option key={m.codigo} value={m.codigo}>
+                        {m.etiqueta}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Nombre del Dojo *
@@ -589,11 +669,12 @@ export default function SuperAdminPage() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Cuota Mensual Base (ARS) *
+                    Cuota Mensual Base ({formEdicion.moneda}) *
                   </label>
                   <input
                     type="number"
-                    min={1}
+                    min={0.01}
+                    step="0.01"
                     required
                     value={formEdicion.cuotaMensualBase}
                     onChange={(e) =>
@@ -622,16 +703,16 @@ export default function SuperAdminPage() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Alias CBU / CVU *
+                    Datos de Pago / Alias *
                   </label>
                   <input
                     type="text"
                     required
                     value={formEdicion.aliasCbu}
                     onChange={(e) =>
-                      setFormEdicion((p) => ({ ...p, aliasCbu: e.target.value.toUpperCase() }))
+                      setFormEdicion((p) => ({ ...p, aliasCbu: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
                 </div>
 
@@ -724,9 +805,57 @@ export default function SuperAdminPage() {
               {/* Sección 1: Datos de la Academia */}
               <div>
                 <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  1. Datos del Dojo y Cuenta Receptora (Argentina)
+                  1. País, Moneda y Datos de la Academia
                 </h3>
                 <div className="grid gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      País / Formato Regional *
+                    </label>
+                    <select
+                      value={formAlta.pais}
+                      onChange={(e) => {
+                        const nuevoPais = e.target.value;
+                        const pr = obtenerPresetPais(nuevoPais);
+                        setFormAlta((p) => ({
+                          ...p,
+                          pais: nuevoPais,
+                          moneda: pr.monedaDefault,
+                          bancoPrincipal:
+                            nuevoPais === 'AR'
+                              ? 'Mercado Pago / Transferencia'
+                              : nuevoPais === 'VE'
+                                ? 'Banesco / Pago Móvil / Zelle'
+                                : 'Transferencia Bancaria / Zelle',
+                        }));
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    >
+                      {Object.values(PRESETS_PAIS).map((pr) => (
+                        <option key={pr.codigo} value={pr.codigo}>
+                          {pr.bandera} {pr.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Moneda de Cobro *
+                    </label>
+                    <select
+                      value={formAlta.moneda}
+                      onChange={(e) => setFormAlta((p) => ({ ...p, moneda: e.target.value }))}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    >
+                      {MONEDAS_SOPORTADAS.map((m) => (
+                        <option key={m.codigo} value={m.codigo}>
+                          {m.etiqueta}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
                       Nombre del Dojo *
@@ -760,17 +889,17 @@ export default function SuperAdminPage() {
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Alias CBU / CVU *
+                      {obtenerPresetPais(formAlta.pais).datosTransferenciaLabel} *
                     </label>
                     <input
                       type="text"
                       required
                       value={formAlta.aliasCbu}
                       onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, aliasCbu: e.target.value.toUpperCase() }))
+                        setFormAlta((p) => ({ ...p, aliasCbu: e.target.value }))
                       }
-                      placeholder="EJ: GB.PALERMO.MP"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                      placeholder={obtenerPresetPais(formAlta.pais).placeholderTransferencia}
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                     />
                   </div>
 
@@ -799,18 +928,19 @@ export default function SuperAdminPage() {
                       onChange={(e) =>
                         setFormAlta((p) => ({ ...p, emailReceptor: e.target.value }))
                       }
-                      placeholder={`Por defecto: pagos+${formAlta.slug || 'slug'}@tatamipay.app`}
+                      placeholder={`Por defecto: tatamipay.pagos+${formAlta.slug || 'slug'}@gmail.com`}
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                     />
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Cuota Mensual Base (ARS) *
+                      Cuota Mensual Base ({formAlta.moneda}) *
                     </label>
                     <input
                       type="number"
-                      min={1}
+                      min={0.01}
+                      step="0.01"
                       required
                       value={formAlta.cuotaMensualBase}
                       onChange={(e) =>

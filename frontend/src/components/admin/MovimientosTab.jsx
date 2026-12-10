@@ -10,16 +10,25 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { resolverArchivoUrl } from '../../services/api.js';
-import { formatearARS, formatearDNI, formatearFechaAR } from '../../utils/formatters.js';
+import {
+  formatCurrency,
+  formatearDocumento,
+  formatearFechaAR,
+  obtenerPresetPais,
+} from '../../utils/formatters.js';
 
 export default function MovimientosTab({
   datosMovimientos,
+  dojo,
   cargando,
   onEjecutarConciliacion,
   conciliandoManual,
   onAbrirSimulador,
 }) {
-  const [filtro, setFiltro] = useState('TODOS'); // TODOS | CONCILIADOS | SIN_CONCILIAR
+  const [filtro, setFiltro] = useState('TODOS');
+  const moneda = dojo?.moneda || datosMovimientos?.resumenMovimientos?.moneda || 'USD';
+  const pais = dojo?.pais || 'VE';
+  const docLabel = dojo?.identificadorFiscalLabel || obtenerPresetPais(pais).documentoCorto;
 
   const movimientos = datosMovimientos?.movimientos || [];
   const alertas = datosMovimientos?.alertasDiscrepancias || [];
@@ -70,14 +79,18 @@ export default function MovimientosTab({
                 <p className="mt-1.5 text-sm font-bold text-slate-900">
                   {alerta.alumno?.nombreCompleto}{' '}
                   <span className="font-normal text-slate-500">
-                    (DNI {formatearDNI(alerta.alumno?.dni)})
+                    ({docLabel} {formatearDocumento(alerta.alumno?.dni)})
                   </span>
                 </p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
                   Subió un comprobante por{' '}
-                  <strong className="text-rose-700">{formatearARS(alerta.montoDetectado)}</strong>,
-                  pero su cuota del mes es de{' '}
-                  <strong>{formatearARS(alerta.cuota?.montoEsperado ?? 0)}</strong>
+                  <strong className="text-rose-700">
+                    {formatCurrency(alerta.montoDetectado, moneda, pais)}
+                  </strong>
+                  , pero su cuota del mes es de{' '}
+                  <strong>
+                    {formatCurrency(alerta.cuota?.montoEsperado ?? 0, moneda, pais)}
+                  </strong>
                   {alerta.numeroOperacionDetectado
                     ? ` · Op. #${alerta.numeroOperacionDetectado}`
                     : ''}
@@ -118,11 +131,12 @@ export default function MovimientosTab({
                 <p className="mt-1.5 text-sm font-bold text-slate-900">
                   {alerta.alumno?.nombreCompleto}{' '}
                   <span className="font-normal text-slate-500">
-                    (DNI {formatearDNI(alerta.alumno?.dni)})
+                    ({docLabel} {formatearDocumento(alerta.alumno?.dni)})
                   </span>
                 </p>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
-                  El alumno informó un pago de <strong>{formatearARS(alerta.montoDetectado)}</strong>
+                  El alumno informó un pago de{' '}
+                  <strong>{formatCurrency(alerta.montoDetectado, moneda, pais)}</strong>
                   {alerta.numeroOperacionDetectado
                     ? ` (Op. #${alerta.numeroOperacionDetectado})`
                     : ''}
@@ -227,8 +241,8 @@ export default function MovimientosTab({
                       <p className="font-semibold text-slate-900">{mov.remitenteNombre}</p>
                       <p className="text-xs text-slate-500">
                         {mov.remitenteCuitCuil
-                          ? `CUIT/CUIL ${mov.remitenteCuitCuil}`
-                          : 'CUIT no informado por el banco'}
+                          ? `${docLabel}: ${mov.remitenteCuitCuil}`
+                          : 'Documento no informado por el banco'}
                       </p>
                     </td>
                     <td className="whitespace-nowrap px-5 py-4 font-mono text-xs font-medium text-slate-700">
@@ -238,7 +252,7 @@ export default function MovimientosTab({
                       {formatearFechaAR(mov.fechaAcreditacion)}
                     </td>
                     <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-slate-900">
-                      {formatearARS(mov.monto)}
+                      {formatCurrency(mov.monto, mov.moneda || moneda, pais)}
                     </td>
                     <td className="px-5 py-4">
                       {mov.conciliado ? (

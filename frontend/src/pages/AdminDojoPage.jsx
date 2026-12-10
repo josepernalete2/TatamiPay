@@ -24,6 +24,7 @@ import {
   Settings,
   Smartphone,
   TrendingUp,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -31,10 +32,11 @@ import api from '../services/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import {
   ESTADOS_CUOTA_UI,
-  formatearARS,
-  formatearDNI,
+  formatCurrency,
+  formatearDocumento,
   formatearFechaAR,
   formatearPeriodo,
+  obtenerPresetPais,
 } from '../utils/formatters.js';
 import {
   construirRecordatorioWhatsApp,
@@ -49,24 +51,21 @@ import AlumnosCrudTab from '../components/admin/AlumnosCrudTab.jsx';
 import ConfiguracionDojoTab from '../components/admin/ConfiguracionDojoTab.jsx';
 
 export default function AdminDojoPage() {
-  const { slugDojo = 'tauro' } = useParams();
+  const { slugDojo = 'mi-dojo' } = useParams();
   const { showToast } = useToast();
 
-  // DASHBOARD (Cobros del Mes) | MOVIMIENTOS (Entradas del Banco) | ALUMNOS (Mis Alumnos) | CONFIGURACION (Configuración y Conexiones)
   const [pestanaActiva, setPestanaActiva] = useState('DASHBOARD');
   const [dashboard, setDashboard] = useState(null);
   const [datosMovimientos, setDatosMovimientos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(null);
 
-  // Estado UI y filtros
   const [filtroEstado, setFiltroEstado] = useState('TODOS');
   const [busqueda, setBusqueda] = useState('');
   const [aliasCopiado, setAliasCopiado] = useState(false);
   const [linkAlumnosCopiado, setLinkAlumnosCopiado] = useState(false);
   const [mostrarCircuitoGuia, setMostrarCircuitoGuia] = useState(false);
 
-  // Modales
   const [modalSimuladorAbierto, setModalSimuladorAbierto] = useState(false);
   const [alumnoDetalleSeleccionado, setAlumnoDetalleSeleccionado] = useState(null);
   const [modalAlumnoAbierto, setModalAlumnoAbierto] = useState(false);
@@ -98,15 +97,24 @@ export default function AdminDojoPage() {
     cargarTodo();
   }, [cargarTodo]);
 
+  const dojo = dashboard?.dojo;
+  const moneda = dojo?.moneda || 'USD';
+  const pais = dojo?.pais || 'VE';
+  const preset = obtenerPresetPais(pais);
+  const docLabel = dojo?.identificadorFiscalLabel || preset.identificadorFiscalLabel;
+  const pagoLabel = dojo?.datosTransferenciaLabel || preset.datosTransferenciaLabel;
+
+  const fmtMonto = (val) => formatCurrency(val, moneda, pais);
+
   const copiarAlias = async () => {
-    if (!dashboard?.dojo?.aliasCbu) return;
+    if (!dojo?.aliasCbu) return;
     try {
-      await navigator.clipboard.writeText(dashboard.dojo.aliasCbu);
+      await navigator.clipboard.writeText(dojo.aliasCbu);
       setAliasCopiado(true);
       showToast({
         type: 'info',
-        title: 'Alias copiado al portapapeles',
-        description: `${dashboard.dojo.aliasCbu} listo para compartir con tus alumnos.`,
+        title: 'Datos de pago copiados',
+        description: `${dojo.aliasCbu} listo para compartir con tus alumnos.`,
         duration: 3000,
       });
       setTimeout(() => setAliasCopiado(false), 2000);
@@ -116,7 +124,7 @@ export default function AdminDojoPage() {
   };
 
   const copiarLinkPortalAlumnos = async () => {
-    const slug = dashboard?.dojo?.slug || slugDojo;
+    const slug = dojo?.slug || slugDojo;
     const urlPortal = `${window.location.origin}/pagar/${slug}`;
     try {
       await navigator.clipboard.writeText(urlPortal);
@@ -147,7 +155,7 @@ export default function AdminDojoPage() {
     showToast({
       type: 'success',
       title: 'Planilla Excel / CSV descargada',
-      description: `Se exportaron ${alumnosFiltrados.length} alumno(s) listos para abrir en Excel.`,
+      description: `Se exportaron ${alumnosFiltrados.length} alumno(s) en moneda ${moneda}.`,
       duration: 3500,
     });
   };
@@ -181,8 +189,7 @@ export default function AdminDojoPage() {
       showToast({
         type: 'success',
         title: `Recordatorio WhatsApp copiado (${alumno.nombreCompleto.split(' ')[0]})`,
-        description:
-          'Pegalo directo en el chat de WhatsApp del alumno. Incluye monto, Alias y link de pago.',
+        description: 'Pegalo directo en el chat de WhatsApp del alumno.',
       });
     } catch {
       showToast({
@@ -228,7 +235,7 @@ export default function AdminDojoPage() {
         title:
           total > 0
             ? `Se emparejaron ${total} cuota(s) automáticamente`
-            : 'Revisión completada: no hay nuevas transferencias pendientes de emparejar',
+            : 'Revisión completada: sin nuevas transferencias pendientes de emparejar',
         description: `Se revisaron ${res?.resultado?.movimientosEvaluados ?? 0} entrada(s) bancarias abiertas.`,
       });
       await cargarTodo({ silencioso: true });
@@ -299,7 +306,6 @@ export default function AdminDojoPage() {
   };
 
   const alumnos = dashboard?.alumnos || [];
-  const dojo = dashboard?.dojo;
   const resumen = dashboard?.resumen;
   const periodo = dashboard?.periodo;
   const estadoAuto = dashboard?.estadoAutomatizacion;
@@ -313,11 +319,11 @@ export default function AdminDojoPage() {
       if (busqueda.trim()) {
         const q = busqueda.toLowerCase();
         const coincideNombre = al.nombreCompleto.toLowerCase().includes(q);
-        const coincideDni = al.dni.includes(q.replace(/\D/g, '') || '__');
+        const coincideDoc = al.dni.toLowerCase().includes(q.replace(/[\s.]/g, ''));
         const coincideTitular = (al.titularesAlternativos || []).some((t) =>
           t.toLowerCase().includes(q)
         );
-        return coincideNombre || coincideDni || coincideTitular;
+        return coincideNombre || coincideDoc || coincideTitular;
       }
       return true;
     });
@@ -431,6 +437,9 @@ export default function AdminDojoPage() {
                 <span className="rounded-full bg-slate-900 px-3 py-0.5 text-xs font-semibold text-white">
                   {formatearPeriodo(periodo?.mes, periodo?.anio)}
                 </span>
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+                  {preset.bandera} {moneda}
+                </span>
               </div>
 
               <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600">
@@ -438,9 +447,11 @@ export default function AdminDojoPage() {
                   type="button"
                   onClick={copiarAlias}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 font-mono font-semibold text-slate-800 transition hover:bg-slate-200"
-                  title="Copiar Alias CBU/CVU"
+                  title="Copiar datos de pago"
                 >
-                  <span>Alias: {dojo?.aliasCbu}</span>
+                  <span>
+                    {pagoLabel}: {dojo?.aliasCbu}
+                  </span>
                   {aliasCopiado ? (
                     <Check className="h-3.5 w-3.5 text-emerald-600" />
                   ) : (
@@ -455,9 +466,7 @@ export default function AdminDojoPage() {
 
                 <span className="inline-flex items-center gap-1.5 font-medium">
                   Valor cuota:{' '}
-                  <strong className="text-slate-900">
-                    {formatearARS(dojo?.cuotaMensualBase)}
-                  </strong>
+                  <strong className="text-slate-900">{fmtMonto(dojo?.cuotaMensualBase)}</strong>
                 </span>
               </div>
             </div>
@@ -472,7 +481,6 @@ export default function AdminDojoPage() {
                     ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
                     : 'border-slate-800 bg-[#0F172A] text-white hover:bg-slate-800'
                 }`}
-                title="Copiá este link y mandalo por WhatsApp a tus alumnos para que paguen y suban su comprobante"
               >
                 {linkAlumnosCopiado ? (
                   <>
@@ -500,7 +508,6 @@ export default function AdminDojoPage() {
                 type="button"
                 onClick={handleImprimirReporte}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-                title="Imprimir planilla mensual"
               >
                 <Printer className="h-4 w-4 text-slate-500" />
                 <span className="hidden sm:inline">Imprimir</span>
@@ -508,7 +515,7 @@ export default function AdminDojoPage() {
             </div>
           </div>
 
-          {/* Navegación de las 4 Pestañas con nombres humanos orientados a la tarea diaria */}
+          {/* Navegación de las 4 Pestañas */}
           <nav className="-mb-6 mt-6 flex gap-1 overflow-x-auto border-t border-slate-100 pt-3 print:hidden">
             {[
               {
@@ -616,8 +623,8 @@ export default function AdminDojoPage() {
                       <span className="text-xs font-bold text-slate-900">Link de pago</span>
                     </div>
                     <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                      El alumno transfiere y sube su comprobante en tu link (sin instalar apps ni
-                      recordar claves).
+                      El alumno transfiere (Pago Móvil, Zelle o banco) y sube su comprobante en tu
+                      link sin claves.
                     </p>
                   </div>
 
@@ -657,17 +664,15 @@ export default function AdminDojoPage() {
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
                 <div>
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Progreso de Cobranza ({formatearPeriodo(periodo?.mes, periodo?.anio)})
+                    Progreso de Cobranza ({formatearPeriodo(periodo?.mes, periodo?.anio)} · {moneda})
                   </span>
                   <div className="mt-1 flex flex-wrap items-baseline gap-2">
                     <span className="text-xl font-extrabold text-slate-900">
-                      {formatearARS(resumen?.totalRecaudado)}
+                      {fmtMonto(resumen?.totalRecaudado)}
                     </span>
                     <span className="text-xs font-medium text-slate-500">
                       cobrados sobre un total esperado de{' '}
-                      <strong className="text-slate-700">
-                        {formatearARS(resumen?.totalEsperado)}
-                      </strong>
+                      <strong className="text-slate-700">{fmtMonto(resumen?.totalEsperado)}</strong>
                     </span>
                   </div>
                 </div>
@@ -689,16 +694,16 @@ export default function AdminDojoPage() {
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                  Ya cobrado: <strong>{formatearARS(resumen?.totalRecaudado)}</strong>
+                  Ya cobrado: <strong>{fmtMonto(resumen?.totalRecaudado)}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
                   Comprobantes esperando al banco:{' '}
-                  <strong>{formatearARS(resumen?.totalEnRevision)}</strong>
+                  <strong>{fmtMonto(resumen?.totalEnRevision)}</strong>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-rose-500" />
-                  Cuotas vencidas: <strong>{formatearARS(resumen?.totalVencido)}</strong>
+                  Cuotas vencidas: <strong>{fmtMonto(resumen?.totalVencido)}</strong>
                 </span>
               </div>
             </div>
@@ -708,14 +713,14 @@ export default function AdminDojoPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Ya Cobrado este Mes
+                    Ya Cobrado ({moneda})
                   </span>
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
                     <TrendingUp className="h-5 w-5" />
                   </div>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
-                  {formatearARS(resumen?.totalRecaudado)}
+                  {fmtMonto(resumen?.totalRecaudado)}
                 </p>
                 <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
                   <span>Dinero confirmado</span>
@@ -728,14 +733,14 @@ export default function AdminDojoPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Falta Cobrar
+                    Falta Cobrar ({moneda})
                   </span>
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
                     <Clock className="h-5 w-5" />
                   </div>
                 </div>
                 <p className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
-                  {formatearARS(resumen?.totalPendiente)}
+                  {fmtMonto(resumen?.totalPendiente)}
                 </p>
                 <p className="mt-2 text-xs text-slate-500">
                   {(resumen?.cantidadAlumnosPendientes ?? 0) +
@@ -778,249 +783,295 @@ export default function AdminDojoPage() {
                     {resumen?.cantidadAlumnosVencidos ?? 0}
                   </p>
                   <span className="text-xs font-medium text-slate-500">
-                    ({formatearARS(resumen?.totalVencido)})
+                    ({fmtMonto(resumen?.totalVencido)})
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-rose-700">
                   {totalAlertasActivas > (resumen?.cantidadAlumnosVencidos ?? 0)
-                    ? '+ 1 comprobante con diferencia de monto'
+                    ? '+ Comprobante con diferencia de monto'
                     : 'Reclamá por WhatsApp en 1 clic'}
                 </p>
               </div>
             </div>
 
-            {/* Filtros rápidos por estado y buscador */}
-            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:flex-row md:items-center print:hidden">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'TODOS', label: 'Todos', count: alumnos.length },
-                  {
-                    id: 'PAGADA',
-                    label: 'Al día',
-                    count: alumnos.filter((a) => a.cuotaActual?.estado === 'PAGADA').length,
-                  },
-                  {
-                    id: 'PENDIENTE',
-                    label: 'Pendiente',
-                    count: alumnos.filter((a) => a.cuotaActual?.estado === 'PENDIENTE').length,
-                  },
-                  {
-                    id: 'EN_REVISION',
-                    label: 'En revisión',
-                    count: alumnos.filter((a) => a.cuotaActual?.estado === 'EN_REVISION').length,
-                  },
-                  {
-                    id: 'VENCIDA',
-                    label: 'Vencida',
-                    count: alumnos.filter((a) => a.cuotaActual?.estado === 'VENCIDA').length,
-                  },
-                ].map((f) => {
-                  const activo = filtroEstado === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setFiltroEstado(f.id)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                        activo
-                          ? 'bg-[#0F172A] text-white shadow-sm'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
-                      }`}
-                    >
-                      <span>{f.label}</span>
-                      <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                          activo ? 'bg-slate-700 text-slate-100' : 'bg-white text-slate-600'
-                        }`}
-                      >
-                        {f.count}
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* Estado vacío guiado si el dojo recién empieza con 0 alumnos */}
+            {alumnos.length === 0 ? (
+              <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-10 text-center shadow-sm">
+                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+                  <UserPlus className="h-7 w-7" />
+                </div>
+                <h3 className="mt-4 text-lg font-extrabold text-slate-900">
+                  ¡Tu dojo está limpio y listo para tus pruebas reales!
+                </h3>
+                <p className="mx-auto mt-1.5 max-w-lg text-sm text-slate-600">
+                  Configurá tus datos de cobro (país, moneda, Pago Móvil / Zelle / Alias y WhatsApp)
+                  y cargá tu primer alumno para probar el circuito completo de pago y conciliación.
+                </p>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAlumnoEnEdicion(null);
+                      setModalAlumnoAbierto(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    <span>Cargar mi primer alumno</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPestanaActiva('CONFIGURACION')}
+                    className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    <Settings className="h-4 w-4 text-slate-500" />
+                    <span>Configurar país, moneda y datos de pago</span>
+                  </button>
+                </div>
               </div>
+            ) : (
+              <>
+                {/* Filtros rápidos por estado y buscador */}
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:flex-row md:items-center print:hidden">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'TODOS', label: 'Todos', count: alumnos.length },
+                      {
+                        id: 'PAGADA',
+                        label: 'Al día',
+                        count: alumnos.filter((a) => a.cuotaActual?.estado === 'PAGADA').length,
+                      },
+                      {
+                        id: 'PENDIENTE',
+                        label: 'Pendiente',
+                        count: alumnos.filter((a) => a.cuotaActual?.estado === 'PENDIENTE').length,
+                      },
+                      {
+                        id: 'EN_REVISION',
+                        label: 'En revisión',
+                        count: alumnos.filter((a) => a.cuotaActual?.estado === 'EN_REVISION')
+                          .length,
+                      },
+                      {
+                        id: 'VENCIDA',
+                        label: 'Vencida',
+                        count: alumnos.filter((a) => a.cuotaActual?.estado === 'VENCIDA').length,
+                      },
+                    ].map((f) => {
+                      const activo = filtroEstado === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setFiltroEstado(f.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            activo
+                              ? 'bg-[#0F172A] text-white shadow-sm'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                          }`}
+                        >
+                          <span>{f.label}</span>
+                          <span
+                            className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                              activo ? 'bg-slate-700 text-slate-100' : 'bg-white text-slate-600'
+                            }`}
+                          >
+                            {f.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-              <div className="relative w-full md:w-72">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  placeholder="Buscar alumno, DNI o familiar..."
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
-            </div>
+                  <div className="relative w-full md:w-72">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      placeholder={`Buscar alumno, ${preset.documentoCorto} o familiar...`}
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2 pl-9 pr-3 text-xs text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                </div>
 
-            {/* Tabla principal de Alumnos y Estado de Cuotas */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                  <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="px-5 py-3.5">Alumno & DNI</th>
-                      <th className="px-5 py-3.5">Pagadores Alternativos</th>
-                      <th className="px-5 py-3.5 text-right">Cuota (ARS)</th>
-                      <th className="px-5 py-3.5">Fecha de Pago</th>
-                      <th className="px-5 py-3.5">Estado</th>
-                      <th className="px-5 py-3.5 text-right print:hidden">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {alumnosFiltrados.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="px-5 py-12 text-center text-sm text-slate-500">
-                          No hay alumnos que coincidan con el filtro seleccionado.
-                        </td>
-                      </tr>
-                    ) : (
-                      alumnosFiltrados.map((alumno) => {
-                        const cuota = alumno.cuotaActual;
-                        const estado = cuota?.estado || 'PENDIENTE';
-                        const cfg = ESTADOS_CUOTA_UI[estado] || ESTADOS_CUOTA_UI.PENDIENTE;
-                        const tieneDiscrepancia =
-                          cuota?.ultimoComprobante?.estadoValidacion === 'DISCREPANCIA';
-                        const mostrarRecordatorioWA =
-                          estado === 'PENDIENTE' || estado === 'VENCIDA';
-                        const urlWaDirecto = mostrarRecordatorioWA
-                          ? construirUrlWhatsappAlumno(alumno)
-                          : null;
-
-                        return (
-                          <tr key={alumno.id} className="transition hover:bg-slate-50/80">
-                            <td className="px-5 py-4">
-                              <p className="font-bold text-slate-900">{alumno.nombreCompleto}</p>
-                              <p className="mt-0.5 text-xs text-slate-500">
-                                DNI {formatearDNI(alumno.dni)} · Vence día{' '}
-                                {alumno.diaVencimientoEfectivo}
-                              </p>
-                            </td>
-
-                            <td className="px-5 py-4">
-                              {alumno.titularesAlternativos?.length > 0 ? (
-                                <div className="flex flex-wrap gap-1">
-                                  {alumno.titularesAlternativos.map((t, idx) => (
-                                    <span
-                                      key={idx}
-                                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                                    >
-                                      {t}
-                                    </span>
-                                  ))}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-slate-400">Transfiere a su nombre</span>
-                              )}
-                            </td>
-
-                            <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-slate-900">
-                              {formatearARS(cuota?.montoEsperado ?? dojo?.cuotaMensualBase)}
-                            </td>
-
-                            <td className="whitespace-nowrap px-5 py-4 text-xs text-slate-600">
-                              {cuota?.fechaPago ? (
-                                <div>
-                                  <p className="font-medium text-slate-800">
-                                    {formatearFechaAR(cuota.fechaPago, { incluirHora: false })}
-                                  </p>
-                                  {cuota.movimientoConciliado && (
-                                    <p className="text-[11px] text-emerald-700">
-                                      {cuota.movimientoConciliado.bancoOrigen}
-                                    </p>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-slate-400">Falta pagar</span>
-                              )}
-                            </td>
-
-                            <td className="whitespace-nowrap px-5 py-4">
-                              <div className="flex flex-col items-start gap-1">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cfg.badgeClass}`}
-                                >
-                                  <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
-                                  {cfg.label}
-                                </span>
-                                {tieneDiscrepancia && (
-                                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
-                                    ⚠ Diferencia en el monto
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-
-                            <td className="whitespace-nowrap px-5 py-4 text-right print:hidden">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                {mostrarRecordatorioWA && (
-                                  <div className="inline-flex items-center">
-                                    {urlWaDirecto ? (
-                                      <a
-                                        href={urlWaDirecto}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        title={`Abrir WhatsApp de ${alumno.nombreCompleto} con el recordatorio listo`}
-                                        className="inline-flex items-center gap-1 rounded-l-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
-                                      >
-                                        <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
-                                        <span>Cobrar por WhatsApp</span>
-                                      </a>
-                                    ) : null}
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCopiarRecordatorioWhatsApp(alumno)}
-                                      title="Copiar texto del recordatorio al portapapeles"
-                                      className={`inline-flex items-center gap-1 border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 ${
-                                        urlWaDirecto ? '-ml-px rounded-r-lg' : 'rounded-lg'
-                                      }`}
-                                    >
-                                      <Copy className="h-3.5 w-3.5 text-emerald-600" />
-                                      {!urlWaDirecto && <span>Copiar aviso</span>}
-                                    </button>
-                                  </div>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => setAlumnoDetalleSeleccionado(alumno)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
-                                >
-                                  <Eye className="h-3.5 w-3.5 text-slate-500" />
-                                  <span>{estado === 'PAGADA' ? 'Ver pago' : 'Detalle'}</span>
-                                </button>
-
-                                {estado !== 'PAGADA' && (
-                                  <button
-                                    type="button"
-                                    disabled={procesandoAccionId === alumno.id}
-                                    onClick={() => handleRegistrarPagoEfectivo(alumno)}
-                                    title="Marcar cuota pagada en efectivo en el dojo"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-                                  >
-                                    {procesandoAccionId === alumno.id ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                      <Banknote className="h-3.5 w-3.5 text-emerald-400" />
-                                    )}
-                                    <span>Pagó efectivo</span>
-                                  </button>
-                                )}
-                              </div>
+                {/* Tabla principal de Alumnos y Estado de Cuotas */}
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+                      <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-5 py-3.5">Alumno & {docLabel}</th>
+                          <th className="px-5 py-3.5">Pagadores Alternativos</th>
+                          <th className="px-5 py-3.5 text-right">Cuota ({moneda})</th>
+                          <th className="px-5 py-3.5">Fecha de Pago</th>
+                          <th className="px-5 py-3.5">Estado</th>
+                          <th className="px-5 py-3.5 text-right print:hidden">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {alumnosFiltrados.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="px-5 py-12 text-center text-sm text-slate-500"
+                            >
+                              No hay alumnos que coincidan con el filtro seleccionado.
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                        ) : (
+                          alumnosFiltrados.map((alumno) => {
+                            const cuota = alumno.cuotaActual;
+                            const estado = cuota?.estado || 'PENDIENTE';
+                            const cfg = ESTADOS_CUOTA_UI[estado] || ESTADOS_CUOTA_UI.PENDIENTE;
+                            const tieneDiscrepancia =
+                              cuota?.ultimoComprobante?.estadoValidacion === 'DISCREPANCIA';
+                            const mostrarRecordatorioWA =
+                              estado === 'PENDIENTE' || estado === 'VENCIDA';
+                            const urlWaDirecto = mostrarRecordatorioWA
+                              ? construirUrlWhatsappAlumno(alumno)
+                              : null;
+
+                            return (
+                              <tr key={alumno.id} className="transition hover:bg-slate-50/80">
+                                <td className="px-5 py-4">
+                                  <p className="font-bold text-slate-900">{alumno.nombreCompleto}</p>
+                                  <p className="mt-0.5 text-xs text-slate-500">
+                                    {preset.documentoCorto} {formatearDocumento(alumno.dni)} · Vence
+                                    día {alumno.diaVencimientoEfectivo}
+                                  </p>
+                                </td>
+
+                                <td className="px-5 py-4">
+                                  {alumno.titularesAlternativos?.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1">
+                                      {alumno.titularesAlternativos.map((t, idx) => (
+                                        <span
+                                          key={idx}
+                                          className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                                        >
+                                          {t}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-xs text-slate-400">
+                                      Transfiere a su nombre
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-slate-900">
+                                  {fmtMonto(cuota?.montoEsperado ?? dojo?.cuotaMensualBase)}
+                                </td>
+
+                                <td className="whitespace-nowrap px-5 py-4 text-xs text-slate-600">
+                                  {cuota?.fechaPago ? (
+                                    <div>
+                                      <p className="font-medium text-slate-800">
+                                        {formatearFechaAR(cuota.fechaPago, { incluirHora: false })}
+                                      </p>
+                                      {cuota.movimientoConciliado && (
+                                        <p className="text-[11px] text-emerald-700">
+                                          {cuota.movimientoConciliado.bancoOrigen}
+                                        </p>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-400">Falta pagar</span>
+                                  )}
+                                </td>
+
+                                <td className="whitespace-nowrap px-5 py-4">
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span
+                                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${cfg.badgeClass}`}
+                                    >
+                                      <span className={`h-1.5 w-1.5 rounded-full ${cfg.dotClass}`} />
+                                      {cfg.label}
+                                    </span>
+                                    {tieneDiscrepancia && (
+                                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                                        ⚠ Diferencia en el monto
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+
+                                <td className="whitespace-nowrap px-5 py-4 text-right print:hidden">
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    {mostrarRecordatorioWA && (
+                                      <div className="inline-flex items-center">
+                                        {urlWaDirecto ? (
+                                          <a
+                                            href={urlWaDirecto}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            title={`Abrir WhatsApp de ${alumno.nombreCompleto} con el recordatorio listo`}
+                                            className="inline-flex items-center gap-1 rounded-l-lg border border-emerald-200 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+                                          >
+                                            <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                                            <span>Cobrar por WhatsApp</span>
+                                          </a>
+                                        ) : null}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopiarRecordatorioWhatsApp(alumno)}
+                                          title="Copiar texto del recordatorio al portapapeles"
+                                          className={`inline-flex items-center gap-1 border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-50 ${
+                                            urlWaDirecto ? '-ml-px rounded-r-lg' : 'rounded-lg'
+                                          }`}
+                                        >
+                                          <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                                          {!urlWaDirecto && <span>Copiar aviso</span>}
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => setAlumnoDetalleSeleccionado(alumno)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                                    >
+                                      <Eye className="h-3.5 w-3.5 text-slate-500" />
+                                      <span>{estado === 'PAGADA' ? 'Ver pago' : 'Detalle'}</span>
+                                    </button>
+
+                                    {estado !== 'PAGADA' && (
+                                      <button
+                                        type="button"
+                                        disabled={procesandoAccionId === alumno.id}
+                                        onClick={() => handleRegistrarPagoEfectivo(alumno)}
+                                        title="Marcar cuota pagada en efectivo en el dojo"
+                                        className="inline-flex items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                                      >
+                                        {procesandoAccionId === alumno.id ? (
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <Banknote className="h-3.5 w-3.5 text-emerald-400" />
+                                        )}
+                                        <span>Pagó efectivo</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
         {pestanaActiva === 'MOVIMIENTOS' && (
           <MovimientosTab
             datosMovimientos={datosMovimientos}
+            dojo={dojo}
             cargando={cargando}
             onEjecutarConciliacion={handleEjecutarConciliacionManual}
             conciliandoManual={conciliandoManual}
@@ -1031,6 +1082,7 @@ export default function AdminDojoPage() {
         {pestanaActiva === 'ALUMNOS' && (
           <AlumnosCrudTab
             alumnos={alumnos}
+            dojo={dojo}
             diaVencimientoDefault={dojo?.diaVencimientoDefault ?? 10}
             onNuevoAlumno={() => {
               setAlumnoEnEdicion(null);
@@ -1054,27 +1106,27 @@ export default function AdminDojoPage() {
         )}
       </main>
 
-      {/* Modal Simular Correo Bancario */}
       <SimularCorreoModal
         isOpen={modalSimuladorAbierto}
         onClose={() => setModalSimuladorAbierto(false)}
         slugDojo={slugDojo}
+        dojo={dojo}
         onConciliacionExitosa={() => cargarTodo({ silencioso: true })}
       />
 
-      {/* Modal Detalle de Comprobante / Cuota */}
       <DetalleCuotaModal
         alumno={alumnoDetalleSeleccionado}
+        dojo={dojo}
         onClose={() => setAlumnoDetalleSeleccionado(null)}
         onRegistrarPagoEfectivo={handleRegistrarPagoEfectivo}
         procesandoPago={Boolean(procesandoAccionId)}
       />
 
-      {/* Modal CRUD Alumno con Chips de Pagadores Alternativos */}
       <AlumnoFormModal
         isOpen={modalAlumnoAbierto}
         onClose={() => setModalAlumnoAbierto(false)}
         alumnoEditar={alumnoEnEdicion}
+        dojo={dojo}
         diaVencimientoDefault={dojo?.diaVencimientoDefault ?? 10}
         onGuardar={handleGuardarAlumno}
       />

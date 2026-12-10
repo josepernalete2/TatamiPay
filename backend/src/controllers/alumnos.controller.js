@@ -1,6 +1,16 @@
 import prisma from '../lib/prisma.js';
 import { conciliarPagos } from '../services/conciliacion.service.js';
 
+function normalizarDocumentoUniversal(docRaw = '') {
+  const limpio = String(docRaw).trim().toUpperCase().replace(/[\s.]/g, '');
+  // Normalizar cédulas/RIF venezolanos tipo V18456789 -> V-18456789
+  const matchVe = limpio.match(/^([VEJPG])-?(\d{5,9})(?:-?(\d))?$/);
+  if (matchVe) {
+    return matchVe[3] ? `${matchVe[1]}-${matchVe[2]}-${matchVe[3]}` : `${matchVe[1]}-${matchVe[2]}`;
+  }
+  return limpio;
+}
+
 function normalizarListaTitulares(titulares) {
   if (!titulares) return [];
   if (Array.isArray(titulares)) {
@@ -153,11 +163,11 @@ export async function crearAlumno(req, res, next) {
       });
     }
 
-    const dniLimpio = String(dni).replace(/\D/g, '');
-    if (dniLimpio.length < 7 || dniLimpio.length > 9) {
+    const dniLimpio = normalizarDocumentoUniversal(dni);
+    if (dniLimpio.length < 5 || dniLimpio.length > 20) {
       return res.status(400).json({
         ok: false,
-        error: 'El DNI ingresado no tiene un formato argentino válido (7 a 9 dígitos).',
+        error: 'El documento ingresado debe tener entre 5 y 20 caracteres válidos.',
       });
     }
 
@@ -257,11 +267,11 @@ export async function actualizarAlumno(req, res, next) {
       dataActualizar.nombreCompleto = String(body.nombreCompleto).trim();
     }
     if (body.dni !== undefined) {
-      const dniLimpio = String(body.dni).replace(/\D/g, '');
-      if (dniLimpio.length < 7 || dniLimpio.length > 9) {
+      const dniLimpio = normalizarDocumentoUniversal(body.dni);
+      if (dniLimpio.length < 5 || dniLimpio.length > 20) {
         return res.status(400).json({
           ok: false,
-          error: 'El DNI ingresado no tiene un formato argentino válido.',
+          error: 'El documento ingresado no tiene un formato válido.',
         });
       }
       dataActualizar.dni = dniLimpio;

@@ -32,7 +32,7 @@ export default function LoginPage() {
     const destino =
       usuario.rol === 'SUPERADMIN'
         ? '/superadmin'
-        : `/admin/${usuario.dojo?.slug || 'tauro'}`;
+        : `/admin/${usuario.dojo?.slug || 'mi-dojo'}`;
     return <Navigate to={destino} replace />;
   }
 
@@ -56,7 +56,7 @@ export default function LoginPage() {
       if (user.rol === 'SUPERADMIN') {
         navigate('/superadmin', { replace: true });
       } else {
-        navigate(`/admin/${user.dojo?.slug || 'tauro'}`, { replace: true });
+        navigate(`/admin/${user.dojo?.slug || 'mi-dojo'}`, { replace: true });
       }
     } catch (err) {
       setErrorMsg(err.message || 'No pudimos validar tus credenciales.');
@@ -190,13 +190,13 @@ export default function LoginPage() {
               <div className="mt-3 space-y-2 animate-fade-in">
                 <button
                   type="button"
-                  onClick={() => completarCredencialesDemo('tauro@tatamipay.com', 'Tauro123!')}
+                  onClick={() => completarCredencialesDemo('dojo@tatamipay.com', 'Dojo123!')}
                   className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-emerald-500 hover:bg-emerald-50/40"
                 >
                   <div>
-                    <p className="font-bold text-slate-900">Dueña Dojo Tauro (Academia)</p>
+                    <p className="font-bold text-slate-900">Admin del Dojo (Mi Dojo Prueba)</p>
                     <p className="font-mono text-[11px] text-slate-500">
-                      tauro@tatamipay.com · Tauro123!
+                      dojo@tatamipay.com · Dojo123!
                     </p>
                   </div>
                   <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">

@@ -19,20 +19,20 @@ import api from '../services/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 import {
   ESTADOS_CUOTA_UI,
-  formatearARS,
-  formatearDNI,
+  formatCurrency,
+  formatearDocumento,
   formatearPeriodo,
+  obtenerPresetPais,
 } from '../utils/formatters.js';
 
 export default function PortalAlumnoPage() {
-  const { slugDojo = 'tauro' } = useParams();
+  const { slugDojo = 'mi-dojo' } = useParams();
   const { showToast } = useToast();
 
   const [dojoInfo, setDojoInfo] = useState(null);
   const [cargandoDojo, setCargandoDojo] = useState(true);
   const [aliasCopiado, setAliasCopiado] = useState(false);
 
-  // Pasos del flujo: 1 (DNI) -> 2 (Transferir al Alias y subir captura) -> 3 (Confirmación + WhatsApp opcional)
   const [paso, setPaso] = useState(1);
 
   // Paso 1
@@ -76,15 +76,23 @@ export default function PortalAlumnoPage() {
     };
   }, [slugDojo, showToast]);
 
-  const copiarAlias = async () => {
+  const pais = dojoInfo?.pais || 'VE';
+  const moneda = dojoInfo?.moneda || 'USD';
+  const preset = obtenerPresetPais(pais);
+  const labelDocumento = dojoInfo?.identificadorFiscalLabel || preset.identificadorFiscalLabel;
+  const labelDatosPago = dojoInfo?.datosTransferenciaLabel || preset.datosTransferenciaLabel;
+
+  const fmtMonto = (val) => formatCurrency(val, moneda, pais);
+
+  const copiarDatosPago = async () => {
     if (!dojoInfo?.aliasCbu) return;
     try {
       await navigator.clipboard.writeText(dojoInfo.aliasCbu);
       setAliasCopiado(true);
       showToast({
         type: 'success',
-        title: '¡Alias copiado!',
-        description: `Abrí tu banco o Mercado Pago y pegá "${dojoInfo.aliasCbu}" para transferir.`,
+        title: '¡Datos de pago copiados!',
+        description: `Pegá "${dojoInfo.aliasCbu}" en tu banco, Pago Móvil o Zelle para transferir.`,
         duration: 3000,
       });
       setTimeout(() => setAliasCopiado(false), 2500);
@@ -93,29 +101,34 @@ export default function PortalAlumnoPage() {
     }
   };
 
-  const buscarPorDni = async (e) => {
+  const buscarPorDocumento = async (e) => {
     if (e) e.preventDefault();
-    const valorDni = dniBusqueda.replace(/\D/g, '');
-    if (valorDni.length < 6) {
+    const valorDoc = dniBusqueda.trim();
+    if (valorDoc.length < 4) {
       showToast({
         type: 'warning',
-        title: 'Ingresá tu DNI completo',
-        description: 'Escribí solo los números de tu documento, sin puntos ni espacios.',
+        title: `Ingresá tu ${labelDocumento}`,
+        description: 'Escribí tu número de documento para buscar tu cuota.',
       });
       return;
     }
 
     setBuscandoAlumno(true);
     try {
-      const res = await api.buscarAlumnoPorDniONombre(slugDojo, valorDni);
+      const res = await api.buscarAlumnoPorDniONombre(slugDojo, valorDoc);
+      const docNorm = valorDoc.toUpperCase().replace(/[\s.]/g, '');
       const alumno =
-        res.resultados?.find((a) => a.dni === valorDni) || res.resultados?.[0] || null;
+        res.resultados?.find(
+          (a) => a.dni.toUpperCase().replace(/[\s.]/g, '') === docNorm
+        ) ||
+        res.resultados?.[0] ||
+        null;
 
       if (!alumno) {
         showToast({
           type: 'error',
-          title: 'No encontramos ese DNI en el dojo',
-          description: 'Revisá el número ingresado o pedile a tu profesor que te dé de alta.',
+          title: `No encontramos ese ${preset.documentoCorto} en el dojo`,
+          description: 'Revisá el número ingresado o pedile a tu profesor que te registre.',
         });
         setAlumnoEncontrado(null);
         return;
@@ -207,24 +220,23 @@ export default function PortalAlumnoPage() {
   const cfgEstadoActual =
     (cuotaActualEstado && ESTADOS_CUOTA_UI[cuotaActualEstado]) || ESTADOS_CUOTA_UI.PENDIENTE;
 
-  // Solo mostrar el botón de WhatsApp si el dojo tiene configurado su propio número real
   const digitosWhatsappDojo = String(dojoInfo?.telefonoWhatsapp || '').replace(/\D/g, '');
   const urlNotificarWhatsappDojo =
     resultadoEnvio && digitosWhatsappDojo.length >= 8
       ? (() => {
           const nombreDojo = dojoInfo?.nombre || 'Profe';
           const nombreAlumno = resultadoEnvio.alumno?.nombreCompleto || '';
-          const dniAlumno = formatearDNI(resultadoEnvio.alumno?.dni);
+          const docAlumno = formatearDocumento(resultadoEnvio.alumno?.dni);
           const periodoCuota = formatearPeriodo(
             resultadoEnvio.cuota?.mes,
             resultadoEnvio.cuota?.anio
           );
-          const montoTexto = formatearARS(resultadoEnvio.comprobante?.montoDetectado);
+          const montoTexto = fmtMonto(resultadoEnvio.comprobante?.montoDetectado);
           const opTexto = resultadoEnvio.comprobante?.numeroOperacionDetectado
-            ? ` (Operación #${resultadoEnvio.comprobante.numeroOperacionDetectado})`
+            ? ` (Ref. #${resultadoEnvio.comprobante.numeroOperacionDetectado})`
             : '';
 
-          const mensaje = `¡Hola ${nombreDojo}! 🥋 Soy *${nombreAlumno}* (DNI ${dniAlumno}). Te aviso que ya subí el comprobante de mi cuota de ${periodoCuota} por *${montoTexto}*${opTexto}. ¡Gracias!`;
+          const mensaje = `¡Hola ${nombreDojo}! 🥋 Soy *${nombreAlumno}* (${preset.documentoCorto} ${docAlumno}). Te aviso que ya subí el comprobante de mi cuota de ${periodoCuota} por *${montoTexto}*${opTexto}. ¡Gracias!`;
           return `https://wa.me/${digitosWhatsappDojo}?text=${encodeURIComponent(mensaje)}`;
         })()
       : null;
@@ -250,9 +262,9 @@ export default function PortalAlumnoPage() {
                 </div>
               </div>
               <div className="text-right">
-                <span className="text-[11px] text-slate-400">Valor cuota</span>
+                <span className="text-[11px] text-slate-400">Valor cuota ({moneda})</span>
                 <p className="text-base font-extrabold text-emerald-400">
-                  {formatearARS(dojoInfo?.cuotaMensualBase)}
+                  {fmtMonto(dojoInfo?.cuotaMensualBase)}
                 </p>
               </div>
             </div>
@@ -260,23 +272,27 @@ export default function PortalAlumnoPage() {
 
           {/* Barra de progreso en 3 pasos simples */}
           <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-900/70 px-3 py-2.5 text-center text-[11px] font-bold">
-            <div className={paso === 1 ? 'text-emerald-400' : paso > 1 ? 'text-slate-300' : 'text-slate-500'}>
-              1. Tu DNI
+            <div
+              className={
+                paso === 1 ? 'text-emerald-400' : paso > 1 ? 'text-slate-300' : 'text-slate-500'
+              }
+            >
+              1. Tu {preset.documentoCorto}
             </div>
-            <div className={paso === 2 ? 'text-emerald-400' : paso > 2 ? 'text-slate-300' : 'text-slate-500'}>
-              2. Transferir y Subir
+            <div
+              className={
+                paso === 2 ? 'text-emerald-400' : paso > 2 ? 'text-slate-300' : 'text-slate-500'
+              }
+            >
+              2. Pagar y Subir
             </div>
-            <div className={paso === 3 ? 'text-emerald-400' : 'text-slate-500'}>
-              3. ¡Listo!
-            </div>
+            <div className={paso === 3 ? 'text-emerald-400' : 'text-slate-500'}>3. ¡Listo!</div>
           </div>
         </div>
 
         {/* Tarjeta Principal Guiada */}
         <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          {/* ============================================================== */}
-          {/* PASO 1: INGRESÁ TU DNI PARA VER TU CUOTA PENDIENTE             */}
-          {/* ============================================================== */}
+          {/* PASO 1 */}
           {paso === 1 && (
             <div className="space-y-5 animate-fade-in">
               <div>
@@ -284,22 +300,21 @@ export default function PortalAlumnoPage() {
                   Paso 1 de 3
                 </span>
                 <h2 className="mt-1.5 text-base font-extrabold text-slate-900">
-                  Ingresá tu DNI para ver tu cuota pendiente
+                  Ingresá tu {labelDocumento} para ver tu cuota pendiente
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Escribí tu número de documento sin puntos ni contraseñas.
+                  Consultá tu estado en segundos sin contraseñas.
                 </p>
               </div>
 
-              <form onSubmit={buscarPorDni} className="flex gap-2">
+              <form onSubmit={buscarPorDocumento} className="flex gap-2">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
-                    inputMode="numeric"
                     value={dniBusqueda}
                     onChange={(e) => setDniBusqueda(e.target.value)}
-                    placeholder="Ej: 39765412"
+                    placeholder={preset.placeholderDocumento}
                     className="w-full rounded-2xl border border-slate-300 bg-slate-50 py-3 pl-10 pr-4 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
                 </div>
@@ -321,7 +336,7 @@ export default function PortalAlumnoPage() {
                         {alumnoEncontrado.nombreCompleto}
                       </h3>
                       <p className="text-xs text-slate-500">
-                        DNI {formatearDNI(alumnoEncontrado.dni)}
+                        {preset.documentoCorto}: {formatearDocumento(alumnoEncontrado.dni)}
                       </p>
                     </div>
                     {alumnoEncontrado.cuotaActual && (
@@ -341,7 +356,7 @@ export default function PortalAlumnoPage() {
                           Cuota {formatearPeriodo(cuotaSeleccionada.mes, cuotaSeleccionada.anio)}
                         </span>
                         <span className="text-base font-extrabold text-slate-900">
-                          {formatearARS(cuotaSeleccionada.montoEsperado)}
+                          {fmtMonto(cuotaSeleccionada.montoEsperado)}
                         </span>
                       </div>
 
@@ -367,9 +382,7 @@ export default function PortalAlumnoPage() {
             </div>
           )}
 
-          {/* ============================================================== */}
-          {/* PASO 2: COPIAR ALIAS, TRANSFERIR Y SUBIR CAPTURA               */}
-          {/* ============================================================== */}
+          {/* PASO 2 */}
           {paso === 2 && alumnoEncontrado && cuotaSeleccionada && (
             <form onSubmit={handleEnviarComprobante} className="space-y-4 animate-fade-in">
               <div className="flex items-center justify-between">
@@ -388,36 +401,38 @@ export default function PortalAlumnoPage() {
 
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">
-                  Transferí y subí tu comprobante
+                  Realizá el pago y subí tu comprobante
                 </h2>
                 <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-                  Copiá el Alias del Dojo, hacé la transferencia de{' '}
-                  <strong>{formatearARS(cuotaSeleccionada.montoEsperado)}</strong> desde tu banco o
-                  Mercado Pago y subí la captura acá.
+                  Copiá los datos de <strong>{labelDatosPago}</strong> del dojo, transferí{' '}
+                  <strong>{fmtMonto(cuotaSeleccionada.montoEsperado)}</strong> y subí la captura
+                  aquí.
                 </p>
               </div>
 
-              {/* Caja destacada para copiar el Alias en 1 toque */}
+              {/* Caja destacada para copiar datos de pago */}
               <div className="rounded-2xl border border-slate-200 bg-slate-900 p-4 text-white">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                       <Building2 className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>{dojoInfo?.bancoPrincipal}</span>
+                      <span>
+                        {labelDatosPago} · {dojoInfo?.bancoPrincipal}
+                      </span>
                     </p>
-                    <p className="mt-1 truncate font-mono text-base font-extrabold text-emerald-400">
+                    <p className="mt-1 break-words font-mono text-sm font-extrabold text-emerald-400 sm:text-base">
                       {dojoInfo?.aliasCbu}
                     </p>
                     {dojoInfo?.cbuCvu && (
                       <p className="mt-0.5 font-mono text-[11px] text-slate-400">
-                        CBU/CVU: {dojoInfo.cbuCvu}
+                        {dojoInfo.cbuCvu}
                       </p>
                     )}
                   </div>
 
                   <button
                     type="button"
-                    onClick={copiarAlias}
+                    onClick={copiarDatosPago}
                     className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-extrabold transition ${
                       aliasCopiado
                         ? 'bg-emerald-500 text-slate-950'
@@ -432,7 +447,7 @@ export default function PortalAlumnoPage() {
                     ) : (
                       <>
                         <Copy className="h-4 w-4" />
-                        <span>Copiar Alias</span>
+                        <span>Copiar</span>
                       </>
                     )}
                   </button>
@@ -462,7 +477,7 @@ export default function PortalAlumnoPage() {
                         Tocá acá para elegir la captura o PDF
                       </span>
                       <span className="mt-0.5 text-[11px] text-slate-500">
-                        Imagen o PDF de tu comprobante de transferencia
+                        Imagen o PDF de tu comprobante de pago
                       </span>
                     </>
                   )}
@@ -475,11 +490,10 @@ export default function PortalAlumnoPage() {
                 </label>
               </div>
 
-              {/* Monto y datos opcionales */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Monto transferido (ARS) *
+                    Monto transferido ({moneda}) *
                   </label>
                   <input
                     type="number"
@@ -493,13 +507,13 @@ export default function PortalAlumnoPage() {
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    N.° de operación (opcional)
+                    N.° de referencia / operación
                   </label>
                   <input
                     type="text"
                     value={numeroOperacion}
                     onChange={(e) => setNumeroOperacion(e.target.value)}
-                    placeholder="Ej: 89451203948"
+                    placeholder="Ej: 849201"
                     className="w-full rounded-xl border border-slate-300 px-3 py-2.5 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                   />
                 </div>
@@ -507,13 +521,13 @@ export default function PortalAlumnoPage() {
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Nombre de quien hizo la transferencia
+                  Nombre del titular que realizó el pago
                 </label>
                 <input
                   type="text"
                   value={remitenteDetectado}
                   onChange={(e) => setRemitenteDetectado(e.target.value)}
-                  placeholder="Si transfirió un familiar, escribí su nombre"
+                  placeholder="Si pagó un familiar, escribí su nombre"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -538,9 +552,7 @@ export default function PortalAlumnoPage() {
             </form>
           )}
 
-          {/* ============================================================== */}
-          {/* PASO 3: CONFIRMACIÓN CLARA + WHATSAPP OPCIONAL AL PROFESOR     */}
-          {/* ============================================================== */}
+          {/* PASO 3 */}
           {paso === 3 && resultadoEnvio && (
             <div className="space-y-5 py-1 text-center animate-slide-up">
               {resultadoEnvio.conciliadoAutomaticamente ? (
@@ -552,9 +564,9 @@ export default function PortalAlumnoPage() {
                     ¡Pago confirmado! Tu cuota ya figura al día.
                   </h2>
                   <p className="mt-2 text-xs leading-relaxed text-emerald-800">
-                    Tu transferencia de{' '}
-                    <strong>{formatearARS(resultadoEnvio.comprobante?.montoDetectado)}</strong> ya
-                    fue validada con el banco del dojo. ¡Nos vemos en clase!
+                    Tu pago de{' '}
+                    <strong>{fmtMonto(resultadoEnvio.comprobante?.montoDetectado)}</strong> ya fue
+                    validado con el banco del dojo. ¡Nos vemos en clase!
                   </p>
                 </div>
               ) : (
@@ -566,7 +578,7 @@ export default function PortalAlumnoPage() {
                     ¡Recibimos tu comprobante!
                   </h2>
                   <p className="mt-2 text-xs leading-relaxed text-amber-900">
-                    En cuanto el banco confirme la transferencia, tu cuota pasará a figurar al día
+                    En cuanto el banco confirme la operación, tu cuota pasará a figurar al día
                     automáticamente.
                   </p>
                   <div className="mt-4 rounded-xl bg-white/80 p-3 text-left text-xs text-slate-700 ring-1 ring-inset ring-amber-200">
@@ -575,13 +587,12 @@ export default function PortalAlumnoPage() {
                     </p>
                     <p className="mt-0.5">
                       <strong>Importe informado:</strong>{' '}
-                      {formatearARS(resultadoEnvio.comprobante?.montoDetectado)}
+                      {fmtMonto(resultadoEnvio.comprobante?.montoDetectado)}
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Aviso opcional por WhatsApp al Dojo (solo si el dojo cargó su número) */}
               {urlNotificarWhatsappDojo && (
                 <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-center">
                   <p className="mb-2.5 text-xs font-medium text-slate-700">
@@ -611,7 +622,7 @@ export default function PortalAlumnoPage() {
         </div>
 
         <p className="mt-5 text-center text-[11px] text-slate-400">
-          Gestión segura con <strong>TatamiPay Argentina</strong>
+          Gestión segura con <strong>TatamiPay</strong>
         </p>
       </div>
     </div>

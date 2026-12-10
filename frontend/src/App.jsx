@@ -12,7 +12,7 @@ function RedirectAdminIndex() {
   const { usuario } = useAuth();
   if (!usuario) return <Navigate to="/login" replace />;
   if (usuario.rol === 'SUPERADMIN') return <Navigate to="/superadmin" replace />;
-  return <Navigate to={`/admin/${usuario.dojo?.slug || 'tauro'}`} replace />;
+  return <Navigate to={`/admin/${usuario.dojo?.slug || 'mi-dojo'}`} replace />;
 }
 
 export default function App() {
@@ -29,7 +29,7 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
 
               {/* Portal Público del Alumno (sin contraseña, vía link de WhatsApp) */}
-              <Route path="/pagar" element={<Navigate to="/pagar/tauro" replace />} />
+              <Route path="/pagar" element={<Navigate to="/pagar/mi-dojo" replace />} />
               <Route path="/pagar/:slugDojo" element={<PortalAlumnoPage />} />
 
               {/* Consola SuperAdmin (Dueño del SaaS) */}

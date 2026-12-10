@@ -18,7 +18,7 @@ export default function AppTopBar({ slugDojoActual }) {
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         <div className="flex items-center gap-3">
           <Link
-            to={esSuperAdmin ? '/superadmin' : `/admin/${usuario?.dojo?.slug || 'tauro'}`}
+            to={esSuperAdmin ? '/superadmin' : `/admin/${usuario?.dojo?.slug || 'mi-dojo'}`}
             className="flex items-center gap-2.5"
           >
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-xs font-black tracking-tight text-slate-950 shadow-sm">

@@ -1,7 +1,7 @@
 import prisma from '../lib/prisma.js';
 import {
   conciliarPagos,
-  parsearNotificacionBancariaAR,
+  parsearNotificacionBancariaUniversal,
 } from '../services/conciliacion.service.js';
 
 /**
@@ -52,7 +52,9 @@ export async function recibirEmailBancoWebhook(req, res, next) {
       });
     }
 
-    const parsed = parsearNotificacionBancariaAR(textoCorreo, {
+    const parsed = parsearNotificacionBancariaUniversal(textoCorreo, {
+      pais: dojo.pais,
+      moneda: dojo.moneda,
       asunto,
       remitenteEmail,
       fechaRecibido,
@@ -62,7 +64,7 @@ export async function recibirEmailBancoWebhook(req, res, next) {
       return res.status(422).json({
         ok: false,
         error:
-          'No se pudo detectar un monto válido en pesos argentinos (ARS) dentro del correo recibido.',
+          'No se pudo detectar un monto válido dentro del correo bancario recibido.',
         datosExtraidosParciales: parsed,
       });
     }
@@ -107,6 +109,7 @@ export async function recibirEmailBancoWebhook(req, res, next) {
       data: {
         dojoId: dojo.id,
         bancoOrigen: bancoOrigenFinal,
+        moneda: parsed.moneda || dojo.moneda || 'USD',
         monto: parsed.monto,
         remitenteNombre: parsed.remitenteNombre,
         remitenteCuitCuil: parsed.remitenteCuitCuil,
@@ -136,6 +139,8 @@ export async function recibirEmailBancoWebhook(req, res, next) {
         : 'Notificación bancaria registrada. Quedó pendiente de conciliación con una cuota.',
       datosParseados: {
         bancoOrigen: bancoOrigenFinal,
+        moneda: parsed.moneda || dojo.moneda || 'USD',
+        monto: parsed.monto,
         montoARS: parsed.monto,
         numeroOperacion: numeroOperacionFinal,
         remitenteNombre: parsed.remitenteNombre,

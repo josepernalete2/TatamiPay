@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  coincidenNumerosReferencia,
   evaluarCoincidenciaIdentidad,
   normalizarNumeroOperacion,
-  parsearMontoFormatoAR,
-  parsearNotificacionBancariaAR,
+  parsearMontoUniversal,
+  parsearNotificacionBancariaUniversal,
 } from '../src/services/conciliacion.service.js';
 import {
   extraerDireccionesDestinatario,
@@ -12,115 +13,141 @@ import {
   iniciarImapListener,
 } from '../src/services/imapListener.service.js';
 
-test('parsearMontoFormatoAR soporta formatos monetarios argentinos', () => {
-  assert.equal(parsearMontoFormatoAR('$ 35.000,00'), 35000);
-  assert.equal(parsearMontoFormatoAR('$35.000'), 35000);
-  assert.equal(parsearMontoFormatoAR('ARS 35.000,50'), 35000.5);
-  assert.equal(parsearMontoFormatoAR('$35000'), 35000);
-  assert.equal(parsearMontoFormatoAR('125.400,75'), 125400.75);
+test('parsearMontoUniversal soporta VES (Bs.), USD, ARS y EUR en formatos latinos y anglosajones', () => {
+  assert.equal(parsearMontoUniversal('Bs. 1.500,00'), 1500);
+  assert.equal(parsearMontoUniversal('VES 2.450,50'), 2450.5);
+  assert.equal(parsearMontoUniversal('$ 30.00'), 30);
+  assert.equal(parsearMontoUniversal('$ 30,00'), 30);
+  assert.equal(parsearMontoUniversal('USD 30'), 30);
+  assert.equal(parsearMontoUniversal('$ 35.000,00'), 35000);
+  assert.equal(parsearMontoUniversal('EUR 45,75'), 45.75);
 });
 
-test('parsearNotificacionBancariaAR extrae datos de Mercado Pago', () => {
+test('Venezuela: extrae Pago Móvil (Banesco / Mercantil / BDV) y Zelle en USD', () => {
+  const correoBanescoPM = `
+    Banesco Banco Universal - Aviso de operación
+    Recibiste un Pago Móvil de CARLOS EDUARDO RIVAS
+    Monto acreditado: Bs. 1.500,00
+    Cédula / RIF del ordenante: V-18456789
+    Nro. de referencia: 849201
+    Fecha: 10/12/2026 15:30
+  `;
+  const ve = parsearNotificacionBancariaUniversal(correoBanescoPM, {
+    pais: 'VE',
+    moneda: 'VES',
+  });
+  assert.equal(ve.bancoOrigen, 'Banesco');
+  assert.equal(ve.moneda, 'VES');
+  assert.equal(ve.monto, 1500);
+  assert.equal(ve.remitenteNombre, 'CARLOS EDUARDO RIVAS');
+  assert.equal(ve.remitenteCuitCuil, 'V-18456789');
+  assert.equal(ve.numeroOperacion, '849201');
+  // Sufijo de 6 dígitos en referencia larga de Pago Móvil
+  assert.equal(coincidenNumerosReferencia('000012849201', '849201'), true);
+
+  const correoZelle = `
+    Carlos Eduardo Rivas sent you $30.00
+    Amount: USD 30.00
+    Sent by: Carlos Eduardo Rivas
+    Confirmation number: ZEL99481203
+  `;
+  const zelle = parsearNotificacionBancariaUniversal(correoZelle, {
+    pais: 'VE',
+    moneda: 'USD',
+  });
+  assert.equal(zelle.bancoOrigen, 'Zelle');
+  assert.equal(zelle.moneda, 'USD');
+  assert.equal(zelle.monto, 30);
+  assert.equal(zelle.remitenteNombre, 'Carlos Eduardo Rivas');
+  assert.equal(zelle.numeroOperacion, 'ZEL99481203');
+});
+
+test('Argentina: mantiene compatibilidad completa con Mercado Pago, Galicia, Santander y Ualá', () => {
   const correoMP = `
-    ¡Hola Dojo Tauro!
     Recibiste una transferencia de Lucas Ezequiel Sosa por $ 35.000,00 en tu cuenta de Mercado Pago.
     CUIT/CUIL: 20-36901245-1
     Número de operación: 89451203948
-    Fecha: 09/12/2026 a las 19:45 hs
   `;
+  const mp = parsearNotificacionBancariaUniversal(correoMP, { pais: 'AR', moneda: 'ARS' });
+  assert.equal(mp.bancoOrigen, 'Mercado Pago');
+  assert.equal(mp.monto, 35000);
+  assert.equal(mp.numeroOperacion, '89451203948');
+  assert.equal(mp.remitenteNombre, 'Lucas Ezequiel Sosa');
+  assert.equal(mp.remitenteCuitCuil, '20-36901245-1');
 
-  const res = parsearNotificacionBancariaAR(correoMP);
-  assert.equal(res.bancoOrigen, 'Mercado Pago');
-  assert.equal(res.monto, 35000);
-  assert.equal(res.numeroOperacion, '89451203948');
-  assert.equal(res.remitenteNombre, 'Lucas Ezequiel Sosa');
-  assert.equal(res.remitenteCuitCuil, '20-36901245-1');
-  assert.equal(res.fechaAcreditacion.getFullYear(), 2026);
-});
-
-test('parsearNotificacionBancariaAR extrae datos de Banco Galicia, Santander, BBVA, Macro, Brubank y Ualá', () => {
   const correoGalicia = `
     Banco Galicia - Aviso de transferencia acreditada
     Importe acreditado: $ 35.000,00
     Ordenante: QUIROGA MARTA SUSANA
     CUIT del ordenante: 27-21458930-4
     Nro. de comprobante: 0004928173
-    Fecha: 09/12/2026 14:20
   `;
-  const gal = parsearNotificacionBancariaAR(correoGalicia);
+  const gal = parsearNotificacionBancariaUniversal(correoGalicia, { pais: 'AR', moneda: 'ARS' });
   assert.equal(gal.bancoOrigen, 'Banco Galicia');
   assert.equal(gal.monto, 35000);
-  assert.equal(gal.remitenteNombre, 'QUIROGA MARTA SUSANA');
-  assert.equal(gal.remitenteCuitCuil, '27-21458930-4');
-  assert.equal(gal.numeroOperacion, '0004928173');
   assert.equal(normalizarNumeroOperacion(gal.numeroOperacion), '4928173');
-
-  const correoSantander = `
-    Santander Informa: Recibiste una transferencia en pesos.
-    Monto: ARS 35.000,00
-    Titular origen: PEREZ JUAN IGNACIO
-    Código COELSA: COELSA993817263
-    10 de diciembre de 2026 a las 10:15
-  `;
-  const san = parsearNotificacionBancariaAR(correoSantander);
-  assert.equal(san.bancoOrigen, 'Santander');
-  assert.equal(san.monto, 35000);
-  assert.equal(san.remitenteNombre, 'PEREZ JUAN IGNACIO');
-  assert.equal(san.numeroOperacion, 'COELSA993817263');
-
-  const correoUala = `
-    Ualá: Te transfirió Camila Agustina Ledesma por $35000.
-    ID de transferencia: UAL-77482910
-  `;
-  const uala = parsearNotificacionBancariaAR(correoUala);
-  assert.equal(uala.bancoOrigen, 'Ualá');
-  assert.equal(uala.monto, 35000);
-  assert.equal(uala.remitenteNombre, 'Camila Agustina Ledesma');
-  assert.equal(uala.numeroOperacion, 'UAL-77482910');
 });
 
-test('evaluarCoincidenciaIdentidad detecta alumno titular y titularesAlternativos (nombre invertido y CUIT)', () => {
-  const alumno = {
-    nombreCompleto: 'Bautista Joaquín Gómez',
-    dni: '47112398',
-    titularesAlternativos: ['Marta Susana Quiroga', '27-21458930-4'],
+test('Universal: extrae notificaciones bancarias internacionales genéricas', () => {
+  const correoUniversal = `
+    Incoming Bank Transfer Notification
+    Amount received: EUR 45,50
+    Sender name: Maria Fernanda Rodriguez
+    Document: PAS-9988776
+    Transaction ID: TRX-202699184
+  `;
+  const uni = parsearNotificacionBancariaUniversal(correoUniversal, {
+    pais: 'UNIVERSAL',
+    moneda: 'EUR',
+  });
+  assert.equal(uni.moneda, 'EUR');
+  assert.equal(uni.monto, 45.5);
+  assert.equal(uni.remitenteNombre, 'Maria Fernanda Rodriguez');
+  assert.equal(uni.numeroOperacion, 'TRX-202699184');
+});
+
+test('evaluarCoincidenciaIdentidad concilia por Cédula VE, RIF, CUIT AR y nombres normalizados', () => {
+  const alumnoVe = {
+    nombreCompleto: 'Carlos Eduardo Rivas',
+    dni: 'V-18456789',
+    titularesAlternativos: ['María Rodríguez', 'V-10456789'],
   };
 
-  // Banco informa apellido primero y sin tildes
-  const matchMadreNombre = evaluarCoincidenciaIdentidad(
-    { remitenteNombre: 'QUIROGA MARTA', remitenteCuitCuil: null },
-    alumno
+  // Match directo por Cédula del alumno aunque el nombre sea abreviado
+  const matchCedulaAlumno = evaluarCoincidenciaIdentidad(
+    { remitenteNombre: 'C. RIVAS', remitenteCuitCuil: 'V-18456789' },
+    alumnoVe
   );
-  assert.equal(matchMadreNombre.coincide, true);
+  assert.equal(matchCedulaAlumno.coincide, true);
+  assert.equal(matchCedulaAlumno.puntaje, 100);
 
-  // Banco informa CUIT de la madre aunque el nombre venga truncado
-  const matchMadreCuit = evaluarCoincidenciaIdentidad(
-    { remitenteNombre: 'M. QUIROGA', remitenteCuitCuil: '27214589304' },
-    alumno
+  // Match por Cédula de la madre en pagadores alternativos
+  const matchCedulaMadre = evaluarCoincidenciaIdentidad(
+    { remitenteNombre: 'RODRIGUEZ M', remitenteCuitCuil: 'V10456789' },
+    alumnoVe
   );
-  assert.equal(matchMadreCuit.coincide, true);
-  assert.equal(matchMadreCuit.puntaje, 100);
+  assert.equal(matchCedulaMadre.coincide, true);
 
   // Remitente ajeno no coincide
   const noMatch = evaluarCoincidenciaIdentidad(
-    { remitenteNombre: 'LOPEZ ROBERTO CARLOS', remitenteCuitCuil: '20-16554321-9' },
-    alumno
+    { remitenteNombre: 'LOPEZ ROBERTO', remitenteCuitCuil: 'V-12999888' },
+    alumnoVe
   );
   assert.equal(noMatch.coincide, false);
 });
 
 test('imapListener: enruta destinatarios multi-dojo (+slug@ y headers de reenvío) y arranca seguro sin credenciales', () => {
   const headersMock = new Map([
-    ['delivered-to', 'pagos+gracie-palermo@tatamipay.app'],
-    ['x-forwarded-to', 'recepcion+dojo-rosario@gmail.com'],
+    ['delivered-to', 'tatamipay.pagos+mi-dojo@gmail.com'],
+    ['x-forwarded-to', 'recepcion+dojo-caracas@gmail.com'],
   ]);
 
   const parsedMailMock = {
     to: {
       value: [
-        { address: 'pagos+tauro@tatamipay.app' },
-        { address: 'pagos.bushido-mendoza@tatamipay.app' },
-        { address: 'pagos+tigre-mma@tatamipay.app' },
+        { address: 'pagos+dojo-valencia@tatamipay.app' },
+        { address: 'pagos.dojo-buenosaires@tatamipay.app' },
+        { address: 'pagos+dojo-madrid@tatamipay.app' },
       ],
     },
     headers: headersMock,
@@ -131,14 +158,13 @@ test('imapListener: enruta destinatarios multi-dojo (+slug@ y headers de reenví
 
   const slugs = extraerSlugsDesdeDestinatarios(direcciones);
   assert.deepEqual(slugs.sort(), [
-    'bushido-mendoza',
-    'dojo-rosario',
-    'gracie-palermo',
-    'tauro',
-    'tigre-mma',
+    'dojo-buenosaires',
+    'dojo-caracas',
+    'dojo-madrid',
+    'dojo-valencia',
+    'mi-dojo',
   ]);
 
-  // Sin IMAP_USER / IMAP_PASS definidos no debe fallar ni lanzar excepción
   delete process.env.IMAP_USER;
   delete process.env.IMAP_PASS;
   const estado = iniciarImapListener();

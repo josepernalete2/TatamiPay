@@ -141,6 +141,10 @@ export async function obtenerDashboardDojo(req, res, next) {
         id: dojo.id,
         nombre: dojo.nombre,
         slug: dojo.slug,
+        pais: dojo.pais,
+        moneda: dojo.moneda,
+        identificadorFiscalLabel: dojo.identificadorFiscalLabel,
+        datosTransferenciaLabel: dojo.datosTransferenciaLabel,
         aliasCbu: dojo.aliasCbu,
         cbuCvu: dojo.cbuCvu,
         bancoPrincipal: dojo.bancoPrincipal,
@@ -160,7 +164,8 @@ export async function obtenerDashboardDojo(req, res, next) {
         anio,
       },
       resumen: {
-        moneda: 'ARS',
+        moneda: dojo.moneda || 'USD',
+        pais: dojo.pais || 'VE',
         totalRecaudado: Math.round(totalRecaudado * 100) / 100,
         totalPendiente: Math.round(totalPendiente * 100) / 100,
         totalVencido: Math.round(totalVencido * 100) / 100,
@@ -246,6 +251,7 @@ export async function listarMovimientosYAlertas(req, res, next) {
     const movimientosFormateados = movimientos.map((m) => ({
       id: m.id,
       bancoOrigen: m.bancoOrigen,
+      moneda: m.moneda || dojo.moneda || 'USD',
       monto: Number(m.monto),
       remitenteNombre: m.remitenteNombre,
       remitenteCuitCuil: m.remitenteCuitCuil,
@@ -289,6 +295,7 @@ export async function listarMovimientosYAlertas(req, res, next) {
     return res.json({
       ok: true,
       resumenMovimientos: {
+        moneda: dojo.moneda || 'USD',
         totalMovimientos: movimientosFormateados.length,
         conciliados: movimientosFormateados.filter((m) => m.conciliado).length,
         sinConciliar: movimientosFormateados.filter((m) => !m.conciliado).length,
@@ -343,8 +350,40 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       data.nombre = nombreLimpio;
     }
 
+    const paisFinal =
+      body.pais !== undefined ? String(body.pais).trim().toUpperCase() : dojo.pais;
+
+    if (body.pais !== undefined) {
+      if (!['VE', 'AR', 'UNIVERSAL'].includes(paisFinal)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El país seleccionado debe ser VE, AR o UNIVERSAL.',
+        });
+      }
+      data.pais = paisFinal;
+    }
+
+    if (body.moneda !== undefined) {
+      const monedaLimpia = String(body.moneda).trim().toUpperCase();
+      if (!monedaLimpia || monedaLimpia.length < 2 || monedaLimpia.length > 6) {
+        return res.status(400).json({ ok: false, error: 'Código de moneda inválido.' });
+      }
+      data.moneda = monedaLimpia;
+    }
+
+    if (body.identificadorFiscalLabel !== undefined) {
+      const labelDoc = String(body.identificadorFiscalLabel).trim();
+      if (labelDoc) data.identificadorFiscalLabel = labelDoc;
+    }
+
+    if (body.datosTransferenciaLabel !== undefined) {
+      const labelTransf = String(body.datosTransferenciaLabel).trim();
+      if (labelTransf) data.datosTransferenciaLabel = labelTransf;
+    }
+
     if (body.aliasCbu !== undefined) {
-      data.aliasCbu = String(body.aliasCbu).trim().toUpperCase();
+      const aliasVal = String(body.aliasCbu).trim();
+      data.aliasCbu = paisFinal === 'AR' ? aliasVal.toUpperCase() : aliasVal;
     }
 
     if (body.cbuCvu !== undefined) {
@@ -509,6 +548,7 @@ export async function registrarPagoManualEfectivo(req, res, next) {
         data: {
           dojoId: dojo.id,
           bancoOrigen: medioPago,
+          moneda: dojo.moneda || 'USD',
           monto: cuota.montoEsperado,
           remitenteNombre: `${alumno.nombreCompleto} (Pago presencial)`,
           remitenteCuitCuil: null,

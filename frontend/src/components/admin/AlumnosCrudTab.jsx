@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { Calendar, Edit3, Mail, Phone, Search, Trash2, UserPlus, Users } from 'lucide-react';
-import { ESTADOS_CUOTA_UI, formatearDNI } from '../../utils/formatters.js';
+import { ESTADOS_CUOTA_UI, formatearDocumento, obtenerPresetPais } from '../../utils/formatters.js';
 
 export default function AlumnosCrudTab({
   alumnos,
+  dojo,
   diaVencimientoDefault,
   onNuevoAlumno,
   onEditarAlumno,
   onDarDeBajaAlumno,
 }) {
   const [busqueda, setBusqueda] = useState('');
+  const preset = obtenerPresetPais(dojo?.pais || 'VE');
+  const docCorto = dojo?.identificadorFiscalLabel || preset.documentoCorto;
 
   const filtrados = alumnos.filter((al) => {
     if (!busqueda.trim()) return true;
@@ -40,7 +43,7 @@ export default function AlumnosCrudTab({
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por alumno, DNI o familiar que transfiere..."
+            placeholder={`Buscar por alumno, ${docCorto} o familiar que transfiere...`}
             className="w-full rounded-xl border border-slate-300 bg-slate-50/70 py-2 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
         </div>
@@ -76,7 +79,7 @@ export default function AlumnosCrudTab({
                     <div>
                       <h3 className="text-base font-bold text-slate-900">{alumno.nombreCompleto}</h3>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
-                        DNI {formatearDNI(alumno.dni)}
+                        {docCorto}: {formatearDocumento(alumno.dni)}
                       </p>
                     </div>
                     {estadoCfg && (
@@ -110,7 +113,7 @@ export default function AlumnosCrudTab({
                   <div className="mt-4 rounded-xl bg-slate-50 p-3">
                     <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                       <Users className="h-3.5 w-3.5 text-emerald-600" />
-                      Pagadores Alternativos (Mamá, Papá, Pareja o CUIT)
+                      Pagadores Alternativos (Mamá, Papá, Pareja o {docCorto})
                     </p>
                     {alumno.titularesAlternativos?.length > 0 ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">

@@ -12,20 +12,26 @@ import {
 import { resolverArchivoUrl } from '../../services/api.js';
 import {
   ESTADOS_CUOTA_UI,
-  formatearARS,
-  formatearDNI,
+  formatCurrency,
+  formatearDocumento,
   formatearFechaAR,
   formatearPeriodo,
+  obtenerPresetPais,
 } from '../../utils/formatters.js';
 
 export default function DetalleCuotaModal({
   alumno,
+  dojo,
   onClose,
   onRegistrarPagoEfectivo,
   procesandoPago,
 }) {
   if (!alumno) return null;
 
+  const moneda = dojo?.moneda || 'USD';
+  const pais = dojo?.pais || 'VE';
+  const docLabel =
+    dojo?.identificadorFiscalLabel || obtenerPresetPais(pais).documentoCorto;
   const cuota = alumno.cuotaActual;
   const estadoCfg = ESTADOS_CUOTA_UI[cuota?.estado] || ESTADOS_CUOTA_UI.PENDIENTE;
   const comp = cuota?.ultimoComprobante;
@@ -39,7 +45,7 @@ export default function DetalleCuotaModal({
           <div>
             <h3 className="text-base font-bold text-slate-900">{alumno.nombreCompleto}</h3>
             <p className="text-xs text-slate-500">
-              DNI {formatearDNI(alumno.dni)} · {alumno.telefono}
+              {docLabel}: {formatearDocumento(alumno.dni)} · {alumno.telefono}
             </p>
           </div>
           <button
@@ -59,7 +65,7 @@ export default function DetalleCuotaModal({
                 Cuota {cuota ? formatearPeriodo(cuota.mes, cuota.anio) : 'Mes actual'}
               </p>
               <p className="mt-0.5 text-xl font-extrabold text-slate-900">
-                {formatearARS(cuota?.montoEsperado ?? 0)}
+                {formatCurrency(cuota?.montoEsperado ?? 0, moneda, pais)}
               </p>
             </div>
             <span
@@ -157,8 +163,11 @@ export default function DetalleCuotaModal({
               </div>
               <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
                 <span>
-                  Monto declarado: <strong className="text-slate-900">{formatearARS(comp.montoDetectado)}</strong>
-                  {comp.numeroOperacionDetectado ? ` · Op. #${comp.numeroOperacionDetectado}` : ''}
+                  Monto declarado:{' '}
+                  <strong className="text-slate-900">
+                    {formatCurrency(comp.montoDetectado, moneda, pais)}
+                  </strong>
+                  {comp.numeroOperacionDetectado ? ` · Ref. #${comp.numeroOperacionDetectado}` : ''}
                 </span>
                 {comp.archivoUrl && (
                   <a

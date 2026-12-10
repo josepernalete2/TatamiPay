@@ -3,7 +3,7 @@ import { simpleParser } from 'mailparser';
 import prisma from '../lib/prisma.js';
 import {
   conciliarPagos,
-  parsearNotificacionBancariaAR,
+  parsearNotificacionBancariaUniversal,
 } from './conciliacion.service.js';
 
 const INTERVALO_REVISION_MS = 60 * 1000;
@@ -128,7 +128,9 @@ export async function procesarNotificacionBancariaDojo(
   dojo,
   { textoCorreo, asunto = '', remitenteEmail = '', fechaRecibido }
 ) {
-  const parsed = parsearNotificacionBancariaAR(textoCorreo, {
+  const parsed = parsearNotificacionBancariaUniversal(textoCorreo, {
+    pais: dojo.pais,
+    moneda: dojo.moneda,
     asunto,
     remitenteEmail,
     fechaRecibido,
@@ -137,7 +139,7 @@ export async function procesarNotificacionBancariaDojo(
   if (parsed.monto === null || parsed.monto <= 0) {
     return {
       procesado: false,
-      motivo: 'SIN_MONTO_ARS_DETECTADO',
+      motivo: 'SIN_MONTO_DETECTADO',
       parsed,
     };
   }
@@ -167,6 +169,7 @@ export async function procesarNotificacionBancariaDojo(
     data: {
       dojoId: dojo.id,
       bancoOrigen: parsed.bancoOrigen,
+      moneda: parsed.moneda || dojo.moneda || 'USD',
       monto: parsed.monto,
       remitenteNombre: parsed.remitenteNombre,
       remitenteCuitCuil: parsed.remitenteCuitCuil,

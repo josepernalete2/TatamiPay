@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Forward,
+  Globe,
   Inbox,
   Info,
   Loader2,
@@ -16,6 +17,11 @@ import {
 } from 'lucide-react';
 import api from '../../services/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import {
+  MONEDAS_SOPORTADAS,
+  PRESETS_PAIS,
+  obtenerPresetPais,
+} from '../../utils/formatters.js';
 
 export default function ConfiguracionDojoTab({
   dojo,
@@ -25,6 +31,12 @@ export default function ConfiguracionDojoTab({
 }) {
   const { showToast } = useToast();
 
+  const [pais, setPais] = useState('VE');
+  const [moneda, setMoneda] = useState('USD');
+  const [identificadorFiscalLabel, setIdentificadorFiscalLabel] = useState('Cédula / RIF');
+  const [datosTransferenciaLabel, setDatosTransferenciaLabel] = useState(
+    'Pago Móvil / Cuenta Bancaria'
+  );
   const [nombre, setNombre] = useState('');
   const [cuotaMensualBase, setCuotaMensualBase] = useState('');
   const [diaVencimientoDefault, setDiaVencimientoDefault] = useState('10');
@@ -39,8 +51,18 @@ export default function ConfiguracionDojoTab({
 
   useEffect(() => {
     if (dojo) {
+      const p = dojo.pais || 'VE';
+      const preset = obtenerPresetPais(p);
+      setPais(p);
+      setMoneda(dojo.moneda || preset.monedaDefault);
+      setIdentificadorFiscalLabel(
+        dojo.identificadorFiscalLabel || preset.identificadorFiscalLabel
+      );
+      setDatosTransferenciaLabel(
+        dojo.datosTransferenciaLabel || preset.datosTransferenciaLabel
+      );
       setNombre(dojo.nombre || '');
-      setCuotaMensualBase(String(dojo.cuotaMensualBase ?? '35000'));
+      setCuotaMensualBase(String(dojo.cuotaMensualBase ?? '30'));
       setDiaVencimientoDefault(String(dojo.diaVencimientoDefault ?? '10'));
       setAliasCbu(dojo.aliasCbu || '');
       setCbuCvu(dojo.cbuCvu || '');
@@ -50,9 +72,18 @@ export default function ConfiguracionDojoTab({
     }
   }, [dojo]);
 
+  const presetActual = obtenerPresetPais(pais);
   const whatsappGuardadoDigitos = String(dojo?.telefonoWhatsapp || '').replace(/\D/g, '');
   const whatsappConectado = whatsappGuardadoDigitos.length >= 8;
   const correoReceptorSincronizado = emailReceptor.trim() || dojo?.emailReceptor || '';
+
+  const handleCambioPais = (nuevoPais) => {
+    const nuevoPreset = obtenerPresetPais(nuevoPais);
+    setPais(nuevoPais);
+    setMoneda(nuevoPreset.monedaDefault);
+    setIdentificadorFiscalLabel(nuevoPreset.identificadorFiscalLabel);
+    setDatosTransferenciaLabel(nuevoPreset.datosTransferenciaLabel);
+  };
 
   const copiarCorreoReceptor = async () => {
     if (!correoReceptorSincronizado) return;
@@ -77,10 +108,14 @@ export default function ConfiguracionDojoTab({
 
     try {
       await api.actualizarConfiguracionDojo(slugDojo, {
+        pais,
+        moneda,
+        identificadorFiscalLabel: identificadorFiscalLabel.trim(),
+        datosTransferenciaLabel: datosTransferenciaLabel.trim(),
         nombre: nombre.trim(),
         cuotaMensualBase: Number(cuotaMensualBase),
         diaVencimientoDefault: Number.parseInt(diaVencimientoDefault, 10),
-        aliasCbu: aliasCbu.trim().toUpperCase(),
+        aliasCbu: pais === 'AR' ? aliasCbu.trim().toUpperCase() : aliasCbu.trim(),
         cbuCvu: cbuCvu.trim(),
         bancoPrincipal: bancoPrincipal.trim(),
         emailReceptor: emailReceptor.trim().toLowerCase(),
@@ -91,7 +126,7 @@ export default function ConfiguracionDojoTab({
       showToast({
         type: 'success',
         title: 'Configuración y conexiones guardadas',
-        description: 'Todos los datos de cobro, WhatsApp y correo bancario quedaron actualizados.',
+        description: `Tu dojo quedó configurado con formato ${presetActual.nombre} (${moneda}).`,
       });
 
       setActualizarCuotasPendientes(false);
@@ -111,13 +146,13 @@ export default function ConfiguracionDojoTab({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Encabezado guía de 1 oración */}
+      {/* Encabezado guía */}
       <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm sm:flex-row sm:items-center">
         <div>
           <h2 className="text-base font-extrabold text-slate-900">Configuración y Conexiones</h2>
           <p className="mt-0.5 text-sm text-slate-600">
-            Definí el valor de tu cuota, tu Alias bancario, tu WhatsApp y la regla para que los
-            avisos de tu banco entren solos.
+            Definí tu país, moneda de cobro, datos bancarios/Pago Móvil, tu WhatsApp y la conexión
+            automática con tu banco.
           </p>
         </div>
 
@@ -132,7 +167,7 @@ export default function ConfiguracionDojoTab({
       </div>
 
       {/* =================================================================== */}
-      {/* PASO 1: DATOS DE COBRO DE TU DOJO                                   */}
+      {/* PASO 1: PAÍS, MONEDA Y DATOS DE COBRO DE TU DOJO                    */}
       {/* =================================================================== */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-start gap-3.5 border-b border-slate-100 pb-4">
@@ -141,17 +176,57 @@ export default function ConfiguracionDojoTab({
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Paso 1: Datos de cobro de tu Dojo
+              Paso 1: País, moneda y datos de cobro de tu Dojo
             </h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              Tu Alias, banco y valor de cuota son los datos que verán tus alumnos cuando entren a
-              tu link de pago.
+              Al elegir tu país o formato universal, todas las etiquetas y monedas del panel y del
+              portal de tus alumnos se adaptan solas.
             </p>
           </div>
         </div>
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="sm:col-span-2 lg:col-span-1">
+          {/* Selector País / Formato Regional */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              País / Formato Regional *
+            </label>
+            <div className="relative">
+              <Globe className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-600" />
+              <select
+                value={pais}
+                onChange={(e) => handleCambioPais(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              >
+                {Object.values(PRESETS_PAIS).map((pr) => (
+                  <option key={pr.codigo} value={pr.codigo}>
+                    {pr.bandera} {pr.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Selector Moneda de Cobro */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Moneda de Cobro *
+            </label>
+            <select
+              value={moneda}
+              onChange={(e) => setMoneda(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            >
+              {MONEDAS_SOPORTADAS.map((m) => (
+                <option key={m.codigo} value={m.codigo}>
+                  {m.etiqueta}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Nombre del Dojo */}
+          <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Nombre de tu Dojo / Academia *
             </label>
@@ -164,14 +239,15 @@ export default function ConfiguracionDojoTab({
             />
           </div>
 
+          {/* Valor Cuota */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Cuota Mensual (en Pesos ARS) *
+              Cuota Mensual Base ({moneda}) *
             </label>
             <input
               type="number"
-              min={1}
-              step="100"
+              min={0.01}
+              step="0.01"
               required
               value={cuotaMensualBase}
               onChange={(e) => setCuotaMensualBase(e.target.value)}
@@ -179,6 +255,7 @@ export default function ConfiguracionDojoTab({
             />
           </div>
 
+          {/* Día Vencimiento */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Día del mes en que vence la cuota *
@@ -194,23 +271,10 @@ export default function ConfiguracionDojoTab({
             />
           </div>
 
+          {/* Banco Principal */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Tu Alias Bancario o Mercado Pago *
-            </label>
-            <input
-              type="text"
-              required
-              value={aliasCbu}
-              onChange={(e) => setAliasCbu(e.target.value.toUpperCase())}
-              placeholder="EJ: MI.DOJO.MP"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-semibold uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Banco o Billetera donde cobrás *
+              Banco o Plataforma Principal *
             </label>
             <div className="relative">
               <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -219,22 +283,65 @@ export default function ConfiguracionDojoTab({
                 required
                 value={bancoPrincipal}
                 onChange={(e) => setBancoPrincipal(e.target.value)}
-                placeholder="Ej: Mercado Pago / Banco Galicia"
+                placeholder={presetActual.placeholderBanco}
                 className="w-full rounded-xl border border-slate-300 py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
           </div>
 
+          {/* Datos de Pago Móvil / Alias / Zelle */}
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              {datosTransferenciaLabel} (lo que copian tus alumnos para pagar) *
+            </label>
+            <input
+              type="text"
+              required
+              value={aliasCbu}
+              onChange={(e) => setAliasCbu(e.target.value)}
+              placeholder={presetActual.placeholderTransferencia}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+
+          {/* Cuenta / CBU / Dato adicional */}
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
-              CBU o CVU (22 dígitos, opcional)
+              Cuenta / CBU / Dato secundario (opcional)
             </label>
             <input
               type="text"
               value={cbuCvu}
               onChange={(e) => setCbuCvu(e.target.value)}
-              placeholder="00000031000..."
+              placeholder={presetActual.placeholderCbuExtra}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+
+          {/* Etiquetas personalizables */}
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Nombre del documento del alumno
+            </label>
+            <input
+              type="text"
+              value={identificadorFiscalLabel}
+              onChange={(e) => setIdentificadorFiscalLabel(e.target.value)}
+              placeholder="Ej: Cédula / RIF"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Título para tus datos de pago
+            </label>
+            <input
+              type="text"
+              value={datosTransferenciaLabel}
+              onChange={(e) => setDatosTransferenciaLabel(e.target.value)}
+              placeholder="Ej: Pago Móvil / Cuenta / Zelle"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
           </div>
 
@@ -299,13 +406,13 @@ export default function ConfiguracionDojoTab({
                 type="text"
                 value={telefonoWhatsapp}
                 onChange={(e) => setTelefonoWhatsapp(e.target.value)}
-                placeholder="+54 9 11 1234-5678"
+                placeholder={presetActual.placeholderTelefono}
                 className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
             </div>
             <p className="mt-1.5 text-[11px] text-slate-500">
-              Escribilo con código de país (+54 9...). Si lo dejás vacío, el botón de WhatsApp no se
-              mostrará a los alumnos.
+              Ingresá tu número real con código de país (ej. {presetActual.placeholderTelefono}). Si
+              lo dejás vacío, el botón de WhatsApp no se mostrará a los alumnos.
             </p>
           </div>
 
@@ -335,8 +442,8 @@ export default function ConfiguracionDojoTab({
                   Paso 3: Conexión con tu Banco (Correo Automático)
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-300">
-                  Hacé que las transferencias que entran a tu banco marquen en verde a tus alumnos
-                  sin que tengas que mirar comprobantes.
+                  Compatible con Banesco, Mercantil, BDV, Provincial, Bancamiga, BNC, Zelle,
+                  Mercado Pago, Galicia, Santander y cualquier banco internacional.
                 </p>
               </div>
             </div>
@@ -356,13 +463,12 @@ export default function ConfiguracionDojoTab({
             </span>
           </div>
 
-          {/* Aclaración clave para evitar confusiones */}
           <div className="mt-5 flex items-start gap-3 rounded-xl border border-slate-700/80 bg-slate-900/90 p-4">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
             <p className="text-xs leading-relaxed text-slate-200">
-              <strong>Importante: vos NO tenés que entrar a leer correos acá.</strong> Este correo
-              es un buzón robot: el sistema lee en segundo plano los avisos de transferencia que tu
-              banco envía y los reenviás a{' '}
+              <strong>Importante: vos NO tenés que entrar a leer correos acá.</strong> El sistema
+              lee en segundo plano los avisos de transferencia o Pago Móvil que tu banco envía y que
+              reenviás a{' '}
               <code className="font-mono font-bold text-emerald-400">
                 {correoReceptorSincronizado || 'tu casilla receptora'}
               </code>{' '}
@@ -371,10 +477,9 @@ export default function ConfiguracionDojoTab({
           </div>
 
           <div className="mt-6 grid gap-6 lg:grid-cols-12">
-            {/* Input editable del correo receptor + botón copiar */}
             <div className="space-y-3 lg:col-span-5">
               <label className="block text-xs font-semibold text-slate-200">
-                Casilla receptora asignada a tu Dojo *
+                Correo Receptor de Notificaciones Bancarias *
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400" />
@@ -383,7 +488,7 @@ export default function ConfiguracionDojoTab({
                   required
                   value={emailReceptor}
                   onChange={(e) => setEmailReceptor(e.target.value)}
-                  placeholder={`tatamipay.pagos+${slugDojo || 'dojo'}@gmail.com`}
+                  placeholder={`tatamipay.pagos+${slugDojo || 'midojo'}@gmail.com`}
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pl-10 pr-3.5 font-mono text-xs font-bold text-emerald-300 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:text-sm"
                 />
               </div>
@@ -413,7 +518,6 @@ export default function ConfiguracionDojoTab({
               )}
             </div>
 
-            {/* Guía en 3 pasos sincronizada */}
             <div className="space-y-3.5 rounded-xl bg-slate-900/60 p-4 ring-1 ring-inset ring-slate-800 lg:col-span-7">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 Cómo dejarlo andando una sola vez en Gmail u Outlook
@@ -428,7 +532,7 @@ export default function ConfiguracionDojoTab({
                     <Inbox className="mr-1 inline h-3.5 w-3.5 text-emerald-400" />
                     Activá el reenvío:
                   </strong>{' '}
-                  En tu Gmail/Outlook (donde te llegan los mails de tu banco), andá a{' '}
+                  En tu Gmail/Outlook (donde te llegan los avisos de tu banco o Zelle), andá a{' '}
                   <em>Configuración → Reenvío</em> y agregá{' '}
                   <code className="text-emerald-300">
                     {correoReceptorSincronizado || 'tu casilla receptora'}
@@ -444,12 +548,11 @@ export default function ConfiguracionDojoTab({
                 <p className="text-xs leading-relaxed text-slate-300">
                   <strong className="text-white">
                     <Forward className="mr-1 inline h-3.5 w-3.5 text-emerald-400" />
-                    Filtrá solo transferencias:
+                    Filtrá solo avisos de pago:
                   </strong>{' '}
-                  Creá un filtro para que solo se reenvíen los correos de{' '}
-                  <strong>{bancoPrincipal || dojo?.bancoPrincipal || 'tu banco'}</strong> que digan{' '}
-                  <em>&quot;transferencia recibida&quot;</em> (tus correos personales nunca se
-                  reenvían).
+                  Creá un filtro para remitentes de{' '}
+                  <strong>{bancoPrincipal || dojo?.bancoPrincipal || 'tu banco'}</strong> para que
+                  solo se reenvíen los avisos de transferencias recibidas.
                 </p>
               </div>
 
@@ -460,10 +563,10 @@ export default function ConfiguracionDojoTab({
                 <p className="text-xs leading-relaxed text-slate-300">
                   <strong className="text-white">
                     <MailCheck className="mr-1 inline h-3.5 w-3.5 text-emerald-400" />
-                    Olvidate de revisar capturas:
+                    Conciliación automática:
                   </strong>{' '}
-                  Cada pago que entre a tu banco aparecerá solo en <em>Entradas del Banco</em> y
-                  pondrá al alumno &quot;Al día&quot;.
+                  Cada transferencia que entre aparecerá en <em>Entradas del Banco</em> y pondrá al
+                  alumno &quot;Al día&quot;.
                 </p>
               </div>
             </div>
@@ -471,7 +574,6 @@ export default function ConfiguracionDojoTab({
         </div>
       </section>
 
-      {/* Botón inferior de guardado */}
       <div className="flex justify-end">
         <button
           type="submit"
