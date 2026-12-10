@@ -1,0 +1,23 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tatamipay-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tatamipay
+      POSTGRES_PASSWORD: tatamipay_dev_password
+      POSTGRES_DB: tatamipay_db
+    ports:
+      - '5432:5432'
+    volumes:
+      - tatamipay_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U tatamipay -d tatamipay_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  tatamipay_pgdata:

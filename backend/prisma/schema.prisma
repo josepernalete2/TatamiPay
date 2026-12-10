@@ -1,0 +1,128 @@
+// ============================================================================
+// TatamiPay MVP - Esquema Multi-Dojo para Argentina (Prisma ORM + PostgreSQL)
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoCuota {
+  PENDIENTE
+  EN_REVISION
+  PAGADA
+  VENCIDA
+}
+
+enum EstadoValidacionComprobante {
+  PENDIENTE_BANCO
+  CONCILIADO_AUTO
+  DISCREPANCIA
+}
+
+model Dojo {
+  id                    String   @id @default(uuid())
+  nombre                String
+  slug                  String   @unique
+  aliasCbu              String
+  cbuCvu                String
+  bancoPrincipal        String
+  emailReceptor         String
+  cuotaMensualBase      Decimal  @db.Decimal(12, 2)
+  diaVencimientoDefault Int      @default(10)
+  createdAt             DateTime @default(now())
+
+  alumnos              Alumno[]
+  cuotas               Cuota[]
+  movimientosBancarios MovimientoBancario[]
+  comprobantes         ComprobanteAlumno[]
+
+  @@index([slug])
+}
+
+model Alumno {
+  id                     String   @id @default(uuid())
+  dojoId                 String
+  nombreCompleto         String
+  dni                    String
+  telefono               String
+  email                  String
+  titularesAlternativos  String[] @default([])
+  diaVencimientoPersonal Int?
+  activo                 Boolean  @default(true)
+  createdAt              DateTime @default(now())
+
+  dojo         Dojo                @relation(fields: [dojoId], references: [id], onDelete: Cascade)
+  cuotas       Cuota[]
+  comprobantes ComprobanteAlumno[]
+
+  @@unique([dojoId, dni])
+  @@index([dojoId, activo])
+  @@index([dojoId, nombreCompleto])
+}
+
+model Cuota {
+  id            String      @id @default(uuid())
+  dojoId        String
+  alumnoId      String
+  mes           Int
+  anio          Int
+  montoEsperado Decimal     @db.Decimal(12, 2)
+  estado        EstadoCuota @default(PENDIENTE)
+  fechaPago     DateTime?
+  createdAt     DateTime    @default(now())
+
+  dojo                 Dojo                 @relation(fields: [dojoId], references: [id], onDelete: Cascade)
+  alumno               Alumno               @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  movimientosBancarios MovimientoBancario[]
+  comprobantes         ComprobanteAlumno[]
+
+  @@unique([alumnoId, mes, anio])
+  @@index([dojoId, mes, anio, estado])
+}
+
+model MovimientoBancario {
+  id                String   @id @default(uuid())
+  dojoId            String
+  bancoOrigen       String
+  monto             Decimal  @db.Decimal(12, 2)
+  remitenteNombre   String
+  remitenteCuitCuil String?
+  numeroOperacion   String
+  fechaAcreditacion DateTime
+  rawTextoCorreo    String   @db.Text
+  conciliado        Boolean  @default(false)
+  cuotaId           String?
+  createdAt         DateTime @default(now())
+
+  dojo  Dojo   @relation(fields: [dojoId], references: [id], onDelete: Cascade)
+  cuota Cuota? @relation(fields: [cuotaId], references: [id], onDelete: SetNull)
+
+  @@unique([dojoId, numeroOperacion])
+  @@index([dojoId, conciliado, fechaAcreditacion])
+}
+
+model ComprobanteAlumno {
+  id                       String                      @id @default(uuid())
+  dojoId                   String
+  alumnoId                 String
+  cuotaId                  String
+  archivoUrl               String
+  montoDetectado           Decimal                     @db.Decimal(12, 2)
+  numeroOperacionDetectado String?
+  fechaDetectada           DateTime?
+  remitenteDetectado       String?
+  estadoValidacion         EstadoValidacionComprobante @default(PENDIENTE_BANCO)
+  createdAt                DateTime                    @default(now())
+
+  dojo   Dojo   @relation(fields: [dojoId], references: [id], onDelete: Cascade)
+  alumno Alumno @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
+  cuota  Cuota  @relation(fields: [cuotaId], references: [id], onDelete: Cascade)
+
+  @@index([dojoId, estadoValidacion])
+  @@index([cuotaId])
+}
