@@ -1,5 +1,8 @@
 import prisma from '../lib/prisma.js';
 import { conciliarPagos } from '../services/conciliacion.service.js';
+import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+import { probarConexionImap } from '../services/imapListener.service.js';
+import { sincronizarCuotasMensuales } from '../jobs/mensual.job.js';
 
 /**
  * GET /api/dojos/:slugDojo/dashboard
@@ -132,8 +135,10 @@ export async function obtenerDashboardDojo(req, res, next) {
     const porcentajeCobranza =
       totalEsperado > 0 ? Math.round((totalRecaudado / totalEsperado) * 1000) / 10 : 0;
 
-    const imapUser = (process.env.IMAP_USER || '').trim();
-    const imapPass = (process.env.IMAP_PASS || '').trim();
+    const imapUserEnv = (process.env.IMAP_USER || '').trim();
+    const imapPassEnv = (process.env.IMAP_PASS || '').trim();
+    const imapPropioActivo = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
+    const imapMaestroActivo = Boolean(imapUserEnv && imapPassEnv);
 
     return res.json({
       ok: true,
@@ -141,8 +146,12 @@ export async function obtenerDashboardDojo(req, res, next) {
         id: dojo.id,
         nombre: dojo.nombre,
         slug: dojo.slug,
-        pais: dojo.pais,
+        pais: dojo.pais === 'AR' ? 'AR' : 'VE',
         moneda: dojo.moneda,
+        tasaBcv: dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : null,
+        tasaEuro:
+          dojo.tasaEuro !== null && dojo.tasaEuro !== undefined ? Number(dojo.tasaEuro) : null,
+        datosPagoMovil: dojo.datosPagoMovil,
         identificadorFiscalLabel: dojo.identificadorFiscalLabel,
         datosTransferenciaLabel: dojo.datosTransferenciaLabel,
         aliasCbu: dojo.aliasCbu,
@@ -152,10 +161,20 @@ export async function obtenerDashboardDojo(req, res, next) {
         telefonoWhatsapp: dojo.telefonoWhatsapp,
         cuotaMensualBase: Number(dojo.cuotaMensualBase),
         diaVencimientoDefault: dojo.diaVencimientoDefault,
+        imapConfigurado: imapPropioActivo,
+        imapHost: dojo.imapHost || null,
+        imapPort: dojo.imapPort || 993,
+        imapUser: dojo.imapUser || null,
       },
       estadoAutomatizacion: {
-        buzonActivo: Boolean(imapUser && imapPass),
-        correoMaestro: imapUser || null,
+        buzonActivo: imapPropioActivo || imapMaestroActivo,
+        tipoConexion: imapPropioActivo
+          ? 'CORREO_PROPIO_DOJO'
+          : imapMaestroActivo
+            ? 'BUZON_MAESTRO'
+            : 'MANUAL',
+        correoConectado: imapPropioActivo ? dojo.imapUser : imapUserEnv || null,
+        correoMaestro: imapUserEnv || null,
         ultimoMovimientoRecibido:
           ultimoMovimiento?.fechaAcreditacion || ultimoMovimiento?.createdAt || null,
       },
@@ -354,10 +373,10 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       body.pais !== undefined ? String(body.pais).trim().toUpperCase() : dojo.pais;
 
     if (body.pais !== undefined) {
-      if (!['VE', 'AR', 'UNIVERSAL'].includes(paisFinal)) {
+      if (!['VE', 'AR'].includes(paisFinal)) {
         return res.status(400).json({
           ok: false,
-          error: 'El país seleccionado debe ser VE, AR o UNIVERSAL.',
+          error: 'La modalidad regional del dojo debe ser exclusivamente "VE" (Venezuela) o "AR" (Argentina).',
         });
       }
       data.pais = paisFinal;
@@ -365,10 +384,48 @@ export async function actualizarConfiguracionDojo(req, res, next) {
 
     if (body.moneda !== undefined) {
       const monedaLimpia = String(body.moneda).trim().toUpperCase();
-      if (!monedaLimpia || monedaLimpia.length < 2 || monedaLimpia.length > 6) {
-        return res.status(400).json({ ok: false, error: 'Código de moneda inválido.' });
+      const permitidas = paisFinal === 'AR' ? ['ARS'] : ['USD', 'VES', 'EUR'];
+      if (!permitidas.includes(monedaLimpia)) {
+        return res.status(400).json({
+          ok: false,
+          error: `Moneda no válida para modalidad ${paisFinal}. Permitidas: ${permitidas.join(', ')}.`,
+        });
       }
       data.moneda = monedaLimpia;
+    }
+
+    if (body.tasaBcv !== undefined) {
+      if (body.tasaBcv === null || body.tasaBcv === '') {
+        data.tasaBcv = null;
+      } else {
+        const tasa = Number(body.tasaBcv);
+        if (!Number.isFinite(tasa) || tasa <= 0) {
+          return res.status(400).json({ ok: false, error: 'La tasa BCV USD debe ser mayor a 0.' });
+        }
+        data.tasaBcv = tasa;
+      }
+    }
+
+    if (body.tasaEuro !== undefined) {
+      if (body.tasaEuro === null || body.tasaEuro === '') {
+        data.tasaEuro = null;
+      } else {
+        const tasa = Number(body.tasaEuro);
+        if (!Number.isFinite(tasa) || tasa <= 0) {
+          return res.status(400).json({ ok: false, error: 'La tasa Euro BCV debe ser mayor a 0.' });
+        }
+        data.tasaEuro = tasa;
+      }
+    }
+
+    if (body.datosPagoMovil !== undefined) {
+      const pmLimpio =
+        body.datosPagoMovil === null
+          ? ''
+          : typeof body.datosPagoMovil === 'object'
+            ? JSON.stringify(body.datosPagoMovil)
+            : String(body.datosPagoMovil).trim();
+      data.datosPagoMovil = pmLimpio || null;
     }
 
     if (body.identificadorFiscalLabel !== undefined) {
@@ -432,6 +489,33 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       data.diaVencimientoDefault = dia;
     }
 
+    // Configuración IMAP propia del dojo (100% gratis usando Gmail/Outlook App Password)
+    if (body.desconectarImap === true) {
+      data.imapHost = null;
+      data.imapPort = null;
+      data.imapUser = null;
+      data.imapPassEncrypted = null;
+    } else {
+      if (body.imapHost !== undefined) {
+        const hostLimpio = String(body.imapHost || '').trim();
+        data.imapHost = hostLimpio || null;
+      }
+      if (body.imapPort !== undefined) {
+        const puerto = Number.parseInt(body.imapPort, 10);
+        data.imapPort = Number.isInteger(puerto) && puerto > 0 ? puerto : 993;
+      }
+      if (body.imapUser !== undefined) {
+        const userLimpio = String(body.imapUser || '').trim().toLowerCase();
+        data.imapUser = userLimpio || null;
+        if (userLimpio && !body.emailReceptor) {
+          data.emailReceptor = userLimpio;
+        }
+      }
+      if (body.imapPassword !== undefined && String(body.imapPassword).trim() !== '') {
+        data.imapPassEncrypted = encryptSecret(String(body.imapPassword).trim());
+      }
+    }
+
     const ahora = new Date();
     const mesActual = ahora.getMonth() + 1;
     const anioActual = ahora.getFullYear();
@@ -459,13 +543,71 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       return actualizado;
     });
 
+    const { imapPassEncrypted: _omitido, ...dojoSeguro } = dojoActualizado;
+
     return res.json({
       ok: true,
       mensaje: 'Configuración del dojo guardada correctamente.',
       dojo: {
-        ...dojoActualizado,
+        ...dojoSeguro,
+        imapConfigurado: Boolean(dojoActualizado.imapUser && dojoActualizado.imapPassEncrypted),
         cuotaMensualBase: Number(dojoActualizado.cuotaMensualBase),
+        tasaBcv:
+          dojoActualizado.tasaBcv !== null && dojoActualizado.tasaBcv !== undefined
+            ? Number(dojoActualizado.tasaBcv)
+            : null,
+        tasaEuro:
+          dojoActualizado.tasaEuro !== null && dojoActualizado.tasaEuro !== undefined
+            ? Number(dojoActualizado.tasaEuro)
+            : null,
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/:slugDojo/probar-imap
+ * Prueba la conexión IMAP con las credenciales ingresadas (o las guardadas) sin guardar cambios todavía.
+ */
+export async function probarConexionImapDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const body = req.body || {};
+
+    const host = String(body.imapHost || dojo.imapHost || 'imap.gmail.com').trim();
+    const port = Number.parseInt(body.imapPort || dojo.imapPort || 993, 10) || 993;
+    const user = String(body.imapUser || dojo.imapUser || '').trim();
+    const passIngresada = String(body.imapPassword || '').trim();
+    const pass = passIngresada || (dojo.imapPassEncrypted ? decryptSecret(dojo.imapPassEncrypted) : '');
+
+    if (!user || !pass) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ingresá tu correo y tu Contraseña de Aplicación (App Password) para probar la conexión.',
+      });
+    }
+
+    const resultado = await probarConexionImap({ host, port, user, pass });
+    return res.status(resultado.ok ? 200 : 400).json(resultado);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/:slugDojo/sincronizar-cuotas
+ * Ejecuta manualmente la generación de cuotas del mes actual y marca vencidas las cuotas impagas vencidas.
+ */
+export async function sincronizarCuotasDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const resultado = await sincronizarCuotasMensuales(dojo.id);
+    return res.json({
+      ok: true,
+      mensaje: `Sincronización completada: ${resultado.cuotasCreadas} cuotas creadas y ${resultado.cuotasVencidas} marcadas como vencidas.`,
+      resultado,
     });
   } catch (error) {
     return next(error);

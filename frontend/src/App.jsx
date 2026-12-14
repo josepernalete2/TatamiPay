@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import LandingPage from './pages/LandingPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
+import RegisterDojoPage from './pages/RegisterDojoPage.jsx';
 import AdminDojoPage from './pages/AdminDojoPage.jsx';
 import SuperAdminPage from './pages/SuperAdminPage.jsx';
 import PortalAlumnoPage from './pages/PortalAlumnoPage.jsx';
@@ -25,11 +26,12 @@ export default function App() {
               {/* Portada Comercial B2B SaaS */}
               <Route path="/" element={<LandingPage />} />
 
-              {/* Autenticación */}
+              {/* Autenticación y Auto-registro de Dojo */}
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/registro" element={<RegisterDojoPage />} />
 
               {/* Portal Público del Alumno (sin contraseña, vía link de WhatsApp) */}
-              <Route path="/pagar" element={<Navigate to="/pagar/mi-dojo" replace />} />
+              <Route path="/pagar" element={<PortalAlumnoPage />} />
               <Route path="/pagar/:slugDojo" element={<PortalAlumnoPage />} />
 
               {/* Consola SuperAdmin (Dueño del SaaS) */}

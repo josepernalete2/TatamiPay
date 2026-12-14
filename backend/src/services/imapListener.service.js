@@ -1,20 +1,18 @@
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import prisma from '../lib/prisma.js';
+import { decryptSecret } from '../utils/crypto.js';
 import {
   conciliarPagos,
   parsearNotificacionBancariaUniversal,
 } from './conciliacion.service.js';
 
-const INTERVALO_REVISION_MS = 60 * 1000;
+const INTERVALO_REVISION_GLOBAL_MS = 60 * 1000;
+const INTERVALO_REVISION_DOJOS_MS = 90 * 1000;
 const REINTENTO_CONEXION_MS = 30 * 1000;
 
 /**
- * Extrae todas las direcciones de correo destinatarias posibles desde un email parseado por mailparser,
- * contemplando encabezados de reenvío automático de Gmail/Outlook (`Delivered-To`, `X-Forwarded-To`, `X-Original-To`).
- *
- * @param {import('mailparser').ParsedMail} parsedMail
- * @returns {string[]}
+ * Extrae todas las direcciones destinatarias de un correo parseado (incluyendo headers de reenvío).
  */
 export function extraerDireccionesDestinatario(parsedMail) {
   const direcciones = new Set();
@@ -57,43 +55,24 @@ export function extraerDireccionesDestinatario(parsedMail) {
   return Array.from(direcciones);
 }
 
-/**
- * Extrae posibles slugs de dojo desde direcciones con formato subaddressing (`pagos+tauro@dominio.com`
- * o `cuenta+gracie-palermo@gmail.com`) o prefijos (`pagos.tauro@dominio.com`).
- *
- * @param {string[]} direcciones
- * @returns {string[]}
- */
 export function extraerSlugsDesdeDestinatarios(direcciones = []) {
   const slugs = new Set();
 
   for (const email of direcciones) {
     const limpio = String(email || '').trim().toLowerCase();
-    // Formato estándar plus-addressing: cualquiercosa+slug@dominio
     const matchPlus = limpio.match(/^[^+@]+\+([a-z0-9-]+)@/);
-    if (matchPlus?.[1]) {
-      slugs.add(matchPlus[1]);
-    }
-    // Formato alternativo: pagos.slug@dominio o pagos-slug@dominio
+    if (matchPlus?.[1]) slugs.add(matchPlus[1]);
+
     const matchPrefijo = limpio.match(/^pagos[._-]([a-z0-9-]+)@/);
-    if (matchPrefijo?.[1]) {
-      slugs.add(matchPrefijo[1]);
-    }
+    if (matchPrefijo?.[1]) slugs.add(matchPrefijo[1]);
   }
 
   return Array.from(slugs);
 }
 
-/**
- * Identifica a qué Dojo activo pertenece un correo entrante comparando destinatarios
- * contra `Dojo.emailReceptor` o el slug extraído de `+slug@`.
- *
- * @param {string[]} direcciones
- */
 export async function resolverDojoPorDestinatarios(direcciones = []) {
   if (!direcciones.length) return null;
 
-  // 1. Coincidencia exacta con Dojo.emailReceptor configurado
   const dojoPorEmail = await prisma.dojo.findFirst({
     where: {
       activo: true,
@@ -105,7 +84,6 @@ export async function resolverDojoPorDestinatarios(direcciones = []) {
 
   if (dojoPorEmail) return dojoPorEmail;
 
-  // 2. Coincidencia por slug extraído de `+slug@` (ej. pagos+tauro@tatamipay.app)
   const slugs = extraerSlugsDesdeDestinatarios(direcciones);
   if (slugs.length > 0) {
     const dojoPorSlug = await prisma.dojo.findFirst({
@@ -120,10 +98,6 @@ export async function resolverDojoPorDestinatarios(direcciones = []) {
   return null;
 }
 
-/**
- * Ejecuta la misma tubería de parseo bancario argentino, registro idempotente de MovimientoBancario
- * y conciliación automática (`conciliarPagos`) utilizada por `webhooks.controller.js`.
- */
 export async function procesarNotificacionBancariaDojo(
   dojo,
   { textoCorreo, asunto = '', remitenteEmail = '', fechaRecibido }
@@ -191,26 +165,149 @@ export async function procesarNotificacionBancariaDojo(
 }
 
 /**
- * Revisa todos los mensajes no leídos (`UNSEEN`) en INBOX, enruta cada uno a su Dojo correspondiente,
- * ejecuta la conciliación automática y marca el correo como leído (`\Seen`).
- *
- * @param {ImapFlow} client
+ * Prueba en vivo la conexión IMAP directa con el correo propio de un dojo (Gmail / Outlook / etc.)
+ * sin modificar ningún mensaje.
  */
-async function revisarCorreosNoLeidos(client) {
+export async function probarConexionImap({ host = 'imap.gmail.com', port = 993, user, pass }) {
+  if (!user || !pass) {
+    throw new Error('Ingresá tu correo electrónico y tu Contraseña de Aplicación para probar.');
+  }
+
+  const client = new ImapFlow({
+    host: String(host).trim() || 'imap.gmail.com',
+    port: Number.parseInt(port, 10) || 993,
+    secure: true,
+    auth: {
+      user: String(user).trim(),
+      pass: String(pass).trim(),
+    },
+    logger: false,
+    connectionTimeout: 12000,
+    greetingTimeout: 10000,
+  });
+
+  try {
+    await client.connect();
+    const status = await client.status('INBOX', { messages: true, unseen: true });
+    await client.logout();
+
+    return {
+      ok: true,
+      host,
+      port: Number.parseInt(port, 10) || 993,
+      user: String(user).trim(),
+      mensajesTotales: status.messages ?? 0,
+      mensajesNoLeidos: status.unseen ?? 0,
+    };
+  } catch (err) {
+    try {
+      client.close();
+    } catch {
+      // Ignorar
+    }
+
+    const msg = String(err?.responseText || err?.message || '');
+    if (/invalid credentials|authentication failed|application-specific password/i.test(msg)) {
+      throw new Error(
+        'Correo o Contraseña de Aplicación incorrectos. En Gmail debés activar Verificación en 2 pasos y generar una "Contraseña de aplicación" de 16 letras.'
+      );
+    }
+    throw new Error(`No se pudo conectar al servidor de correo (${host}): ${msg || 'Timeout'}`);
+  }
+}
+
+/**
+ * Revisa los mensajes no leídos (`UNSEEN`) de la bandeja propia de un Dojo específico.
+ * Solo marca como leído si el correo contenía una notificación bancaria válida, para no tocar correos personales del dueño.
+ */
+async function revisarBuzonPropioDeDojo(dojo) {
+  const passwordReal = decryptSecret(dojo.imapPassEncrypted);
+  if (!dojo.imapUser || !passwordReal) return;
+
+  const client = new ImapFlow({
+    host: (dojo.imapHost || 'imap.gmail.com').trim(),
+    port: dojo.imapPort || 993,
+    secure: true,
+    auth: {
+      user: dojo.imapUser.trim(),
+      pass: passwordReal,
+    },
+    logger: false,
+    connectionTimeout: 15000,
+  });
+
+  client.on('error', () => {
+    // Evitar crash no capturado por socket cerrado
+  });
+
+  let lock;
+  try {
+    await client.connect();
+    lock = await client.getMailboxLock('INBOX');
+
+    // Revisar solo correos no leídos de los últimos 3 días para rapidez y seguridad
+    const haceTresDias = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const uids = await client.search({ seen: false, since: haceTresDias }, { uid: true });
+
+    if (!uids || uids.length === 0) return;
+
+    // Procesar como máximo los 20 más recientes por ciclo
+    const lote = uids.slice(-20);
+
+    for (const uid of lote) {
+      try {
+        const msg = await client.fetchOne(uid, { source: true }, { uid: true });
+        if (!msg?.source) continue;
+
+        const parsedMail = await simpleParser(msg.source);
+        const textoCorreo = String(parsedMail.text || parsedMail.html || '').trim();
+        if (!textoCorreo) continue;
+
+        const resultado = await procesarNotificacionBancariaDojo(dojo, {
+          textoCorreo,
+          asunto: parsedMail.subject || '',
+          remitenteEmail: parsedMail.from?.text || '',
+          fechaRecibido: parsedMail.date,
+        });
+
+        // Solo marcar leído si efectivamente era un correo bancario con monto válido
+        if (resultado.procesado) {
+          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+          const cant = resultado.conciliacion?.totalConciliados ?? 0;
+          console.log(
+            `✅ [IMAP Dojo "${dojo.slug}"] Op #${resultado.movimiento.numeroOperacion} (${resultado.movimiento.moneda} ${resultado.movimiento.monto}) | Conciliadas: ${cant}`
+          );
+        }
+      } catch (errMsg) {
+        console.error(`⚠️  [IMAP Dojo "${dojo.slug}"] Error UID ${uid}:`, errMsg.message);
+      }
+    }
+  } catch (errConn) {
+    console.warn(`⚠️  [IMAP Dojo "${dojo.slug}"] Sin conexión temporal: ${errConn.message}`);
+  } finally {
+    if (lock) lock.release();
+    try {
+      await client.logout();
+    } catch {
+      try {
+        client.close();
+      } catch {
+        // Ignorar
+      }
+    }
+  }
+}
+
+async function revisarCorreosNoLeidosBuzonMaestro(client) {
   let lock;
   try {
     lock = await client.getMailboxLock('INBOX');
     const uidsNoLeidos = await client.search({ seen: false }, { uid: true });
-
-    if (!uidsNoLeidos || uidsNoLeidos.length === 0) {
-      return;
-    }
-
-    console.log(`📬 [IMAP] Procesando ${uidsNoLeidos.length} correo(s) no leído(s)...`);
+    if (!uidsNoLeidos || uidsNoLeidos.length === 0) return;
 
     for (const uid of uidsNoLeidos) {
       try {
-        const mensaje = await client.fetchOne(uid, { source: true, envelope: true }, { uid: true });
+        const mensaje = await client.fetchOne(uid, { source: true }, { uid: true });
         if (!mensaje?.source) continue;
 
         const parsedMail = await simpleParser(mensaje.source);
@@ -218,10 +315,6 @@ async function revisarCorreosNoLeidos(client) {
         const dojo = await resolverDojoPorDestinatarios(destinatarios);
 
         if (!dojo) {
-          console.warn(
-            `⚠️  [IMAP] UID ${uid} omitido: ningún Dojo activo coincide con destinatarios [${destinatarios.join(', ')}].`
-          );
-          // No lo marcamos leído o sí según política; marcarlo leído evita re-escanear spam infinitamente
           await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
           continue;
         }
@@ -241,40 +334,62 @@ async function revisarCorreosNoLeidos(client) {
 
         await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
 
-        if (!resultado.procesado) {
+        if (resultado.procesado) {
+          const cant = resultado.conciliacion?.totalConciliados ?? 0;
           console.log(
-            `ℹ️  [IMAP] UID ${uid} (${dojo.slug}): correo leído sin monto ARS bancario (${resultado.motivo}).`
-          );
-        } else {
-          const cantConciliadas = resultado.conciliacion?.totalConciliados ?? 0;
-          console.log(
-            `✅ [IMAP] UID ${uid} -> Dojo "${dojo.nombre}" (${dojo.slug}) | Op #${resultado.movimiento.numeroOperacion} ($${resultado.movimiento.monto} ARS) | Conciliadas: ${cantConciliadas}`
+            `✅ [IMAP Maestro -> ${dojo.slug}] Op #${resultado.movimiento.numeroOperacion} | Conciliadas: ${cant}`
           );
         }
       } catch (errMsg) {
-        console.error(`❌ [IMAP] Error procesando correo UID ${uid}:`, errMsg.message);
+        console.error(`❌ [IMAP Maestro] Error UID ${uid}:`, errMsg.message);
       }
     }
   } finally {
-    if (lock) {
-      lock.release();
-    }
+    if (lock) lock.release();
   }
 }
 
 /**
- * Inicia el listener IMAP multi-dojo en segundo plano únicamente si `IMAP_USER` e `IMAP_PASS`
- * están configurados en `.env`. Nunca bloquea ni rompe el arranque de Express.
+ * Inicia el lector IMAP multi-dojo gratuito:
+ * 1. Revisa periódicamente los correos propios configurados por cada Dojo en base de datos (`imapUser` + `imapPassEncrypted`).
+ * 2. Opcionalmente escucha el buzón maestro `.env` (`IMAP_USER` + `IMAP_PASS`) si está configurado.
  */
 export function iniciarImapListener() {
+  // 1. Ciclo automático de correos propios configurados por cada Dojo (100% gratis)
+  let revisandoDojos = false;
+  const cicloDojosPropios = async () => {
+    if (revisandoDojos) return;
+    revisandoDojos = true;
+    try {
+      const dojosConImap = await prisma.dojo.findMany({
+        where: {
+          activo: true,
+          imapUser: { not: null },
+          imapPassEncrypted: { not: null },
+        },
+      });
+      for (const dojo of dojosConImap) {
+        await revisarBuzonPropioDeDojo(dojo);
+      }
+    } catch (err) {
+      console.error('⚠️  [IMAP Dojos] Error en barrido:', err.message);
+    } finally {
+      revisandoDojos = false;
+    }
+  };
+
+  setTimeout(cicloDojosPropios, 8000).unref();
+  setInterval(cicloDojosPropios, INTERVALO_REVISION_DOJOS_MS).unref();
+
+  // 2. Buzón maestro opcional desde .env
   const imapUser = (process.env.IMAP_USER || '').trim();
   const imapPass = (process.env.IMAP_PASS || '').trim();
 
   if (!imapUser || !imapPass) {
     console.log(
-      'ℹ️  [IMAP] Lector de correos desactivado (configurá IMAP_USER e IMAP_PASS en .env para lectura automática).'
+      '📨 [IMAP] Modo gratuito por Dojo activo (cada academia puede conectar su propio Gmail/Outlook desde Ajustes).'
     );
-    return { activo: false };
+    return { activo: false, modoPorDojo: true };
   }
 
   const imapHost = (process.env.IMAP_HOST || 'imap.gmail.com').trim();
@@ -284,63 +399,43 @@ export function iniciarImapListener() {
   let procesandoCola = false;
   let timerRevision = null;
 
-  const ejecutarBarridoSeguro = async (client) => {
+  const ejecutarBarridoMaestro = async (client) => {
     if (procesandoCola || !client?.usable) return;
     procesandoCola = true;
     try {
-      await revisarCorreosNoLeidos(client);
-    } catch (err) {
-      console.error('⚠️  [IMAP] Error durante revisión de bandeja:', err.message);
+      await revisarCorreosNoLeidosBuzonMaestro(client);
     } finally {
       procesandoCola = false;
     }
   };
 
-  const conectarCiclo = async () => {
+  const conectarMaestro = async () => {
     const client = new ImapFlow({
       host: imapHost,
       port: imapPort,
       secure: imapSecure,
-      auth: {
-        user: imapUser,
-        pass: imapPass,
-      },
+      auth: { user: imapUser, pass: imapPass },
       logger: false,
     });
 
-    client.on('error', (err) => {
-      console.error('⚠️  [IMAP] Error de conexión:', err.message);
-    });
-
+    client.on('error', (err) => console.error('⚠️  [IMAP Maestro]:', err.message));
     client.on('close', () => {
       if (timerRevision) clearInterval(timerRevision);
-      console.warn(
-        `🔄 [IMAP] Conexión cerrada. Reintentando en ${REINTENTO_CONEXION_MS / 1000}s...`
-      );
-      setTimeout(conectarCiclo, REINTENTO_CONEXION_MS);
+      setTimeout(conectarMaestro, REINTENTO_CONEXION_MS);
     });
 
     try {
       await client.connect();
-      console.log(`📨 [IMAP] Conectado a ${imapHost}:${imapPort} (${imapUser}) - Modo Multi-Dojo activo`);
-
-      await ejecutarBarridoSeguro(client);
-
-      client.on('exists', () => {
-        ejecutarBarridoSeguro(client);
-      });
-
-      timerRevision = setInterval(() => {
-        ejecutarBarridoSeguro(client);
-      }, INTERVALO_REVISION_MS);
+      console.log(`📨 [IMAP Maestro] Conectado a ${imapHost}:${imapPort} (${imapUser})`);
+      await ejecutarBarridoMaestro(client);
+      client.on('exists', () => ejecutarBarridoMaestro(client));
+      timerRevision = setInterval(() => ejecutarBarridoMaestro(client), INTERVALO_REVISION_GLOBAL_MS);
     } catch (err) {
-      console.error(
-        `❌ [IMAP] No se pudo conectar a ${imapHost}:${imapPort} (${err.message}). Reintentando en ${REINTENTO_CONEXION_MS / 1000}s...`
-      );
-      setTimeout(conectarCiclo, REINTENTO_CONEXION_MS);
+      console.error(`❌ [IMAP Maestro] Error: ${err.message}. Reintentando...`);
+      setTimeout(conectarMaestro, REINTENTO_CONEXION_MS);
     }
   };
 
-  conectarCiclo();
-  return { activo: true };
+  conectarMaestro();
+  return { activo: true, modoPorDojo: true };
 }

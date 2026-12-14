@@ -16,8 +16,12 @@ export async function obtenerInfoPublicaDojo(req, res) {
     dojo: {
       nombre: dojo.nombre,
       slug: dojo.slug,
-      pais: dojo.pais,
+      pais: dojo.pais === 'AR' ? 'AR' : 'VE',
       moneda: dojo.moneda,
+      tasaBcv: dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : null,
+      tasaEuro:
+        dojo.tasaEuro !== null && dojo.tasaEuro !== undefined ? Number(dojo.tasaEuro) : null,
+      datosPagoMovil: dojo.datosPagoMovil,
       identificadorFiscalLabel: dojo.identificadorFiscalLabel,
       datosTransferenciaLabel: dojo.datosTransferenciaLabel,
       aliasCbu: dojo.aliasCbu,
@@ -259,6 +263,11 @@ export async function subirComprobantePublico(req, res, next) {
         : null) ||
       alumno.nombreCompleto;
 
+    const telefonoPagador =
+      (body.telefonoPagador || body.telefonoOrigen || '').toString().trim() || null;
+    const documentoPagador =
+      (body.documentoPagador || body.cedulaPagador || '').toString().trim() || null;
+
     const archivoUrl = req.file
       ? `/uploads/comprobantes/${req.file.filename}`
       : body.archivoUrl || `https://storage.tatamipay.com.ar/${dojo.slug}/comprobante-${Date.now()}.pdf`;
@@ -275,6 +284,8 @@ export async function subirComprobantePublico(req, res, next) {
           numeroOperacionDetectado,
           fechaDetectada,
           remitenteDetectado,
+          telefonoPagador,
+          documentoPagador,
           estadoValidacion: 'PENDIENTE_BANCO',
         },
       });

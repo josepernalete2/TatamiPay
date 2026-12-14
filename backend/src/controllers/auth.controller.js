@@ -111,3 +111,128 @@ export async function obtenerSesionActual(req, res) {
     usuario: formatearUsuarioSesion(req.usuario),
   });
 }
+
+function generarSlugBase(texto = '') {
+  return String(texto)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * POST /api/auth/register-dojo
+ * Auto-registro gratuito para que un dueño de dojo cree su propia academia (VE o AR)
+ * y acceda inmediatamente a su panel con JWT.
+ */
+export async function registrarDojoPublico(req, res, next) {
+  try {
+    const body = req.body || {};
+    const nombreDojo = String(body.nombreDojo || '').trim();
+    const nombreAdmin = String(body.nombreAdmin || '').trim();
+    const emailNorm = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const pais = String(body.pais || 'VE').trim().toUpperCase() === 'AR' ? 'AR' : 'VE';
+    const moneda =
+      pais === 'AR'
+        ? 'ARS'
+        : ['USD', 'VES', 'EUR'].includes(String(body.moneda || 'USD').toUpperCase())
+          ? String(body.moneda || 'USD').toUpperCase()
+          : 'USD';
+
+    const cuotaBase = Number(body.cuotaMensualBase);
+    const cuotaFinal = Number.isFinite(cuotaBase) && cuotaBase > 0 ? cuotaBase : pais === 'AR' ? 35000 : 30;
+    const telefonoWhatsapp = body.telefonoWhatsapp ? String(body.telefonoWhatsapp).trim() : null;
+
+    if (!nombreDojo || nombreDojo.length < 2) {
+      return res.status(400).json({ ok: false, error: 'Ingresá el nombre de tu dojo o academia.' });
+    }
+    if (!nombreAdmin || nombreAdmin.length < 2) {
+      return res.status(400).json({ ok: false, error: 'Ingresá tu nombre completo.' });
+    }
+    if (!emailNorm || !emailNorm.includes('@')) {
+      return res.status(400).json({ ok: false, error: 'Ingresá un correo electrónico válido.' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La contraseña debe tener al menos 6 caracteres.',
+      });
+    }
+
+    const existeUsuario = await prisma.usuario.findUnique({ where: { email: emailNorm } });
+    if (existeUsuario) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Ya existe una cuenta registrada con ese correo electrónico. Iniciá sesión.',
+      });
+    }
+
+    // Generar slug único a partir del nombre del dojo
+    let slugBase = generarSlugBase(body.slug || nombreDojo) || 'mi-dojo';
+    let slugFinal = slugBase;
+    let contador = 2;
+    while (await prisma.dojo.findUnique({ where: { slug: slugFinal } })) {
+      slugFinal = `${slugBase}-${contador}`;
+      contador += 1;
+    }
+
+    const passwordHash = await bcrypt.hash(password, 10);
+
+    const { dojoCreado, usuarioCreado } = await prisma.$transaction(async (tx) => {
+      const dojoCreado = await tx.dojo.create({
+        data: {
+          nombre: nombreDojo,
+          slug: slugFinal,
+          pais,
+          moneda,
+          identificadorFiscalLabel: pais === 'AR' ? 'DNI / CUIT' : 'Cédula / RIF',
+          datosTransferenciaLabel: pais === 'AR' ? 'Alias / CBU / CVU' : 'Pago Móvil / Transferencia',
+          aliasCbu: '',
+          cbuCvu: '',
+          bancoPrincipal: pais === 'AR' ? 'Mercado Pago' : 'Banco de Venezuela (BDV)',
+          emailReceptor: emailNorm,
+          telefonoWhatsapp,
+          cuotaMensualBase: cuotaFinal,
+          diaVencimientoDefault: 10,
+          activo: true,
+        },
+      });
+
+      const usuarioCreado = await tx.usuario.create({
+        data: {
+          nombre: nombreAdmin,
+          email: emailNorm,
+          passwordHash,
+          rol: 'ADMIN_DOJO',
+          dojoId: dojoCreado.id,
+          activo: true,
+        },
+        include: { dojo: true },
+      });
+
+      return { dojoCreado, usuarioCreado };
+    });
+
+    const token = jwt.sign(
+      {
+        sub: usuarioCreado.id,
+        rol: usuarioCreado.rol,
+        dojoId: dojoCreado.id,
+      },
+      getJwtSecret(),
+      { expiresIn: '7d' }
+    );
+
+    return res.status(201).json({
+      ok: true,
+      mensaje: `¡Bienvenido/a a TatamiPay! Tu dojo "${dojoCreado.nombre}" fue creado correctamente.`,
+      token,
+      usuario: formatearUsuarioSesion(usuarioCreado),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}

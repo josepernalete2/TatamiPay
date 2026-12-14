@@ -37,6 +37,13 @@ export function AuthProvider({ children }) {
     return res.usuario;
   }, []);
 
+  const registrarDojo = useCallback(async (payload) => {
+    const res = await api.registrarDojo(payload);
+    setStoredToken(res.token);
+    setUsuario(res.usuario);
+    return res;
+  }, []);
+
   const cerrarSesion = useCallback(() => {
     setStoredToken(null);
     setUsuario(null);
@@ -49,6 +56,7 @@ export function AuthProvider({ children }) {
         autenticado: Boolean(usuario),
         cargandoAuth,
         iniciarSesion,
+        registrarDojo,
         cerrarSesion,
         refrescarSesion: verificarSesion,
       }}

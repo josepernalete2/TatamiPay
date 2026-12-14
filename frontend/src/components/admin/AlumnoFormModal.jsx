@@ -42,13 +42,13 @@ export default function AlumnoFormModal({
     } else {
       setNombreCompleto('');
       setDni('');
-      setTelefono('');
+      setTelefono(`${preset.prefijoTelefono} `);
       setEmail('');
       setDiaVencimientoPersonal('');
       setTitularesAlternativos([]);
     }
     setInputTitular('');
-  }, [alumnoEditar, isOpen]);
+  }, [alumnoEditar, isOpen, preset.prefijoTelefono]);
 
   if (!isOpen) return null;
 

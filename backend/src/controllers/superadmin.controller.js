@@ -14,15 +14,8 @@ function obtenerDefaultsRegionales(pais = 'VE') {
   if (pais === 'AR') {
     return {
       moneda: 'ARS',
-      identificadorFiscalLabel: 'DNI / CUIT',
+      identificadorFiscalLabel: 'DNI / CUIT / CUIL',
       datosTransferenciaLabel: 'Alias / CBU / CVU',
-    };
-  }
-  if (pais === 'UNIVERSAL') {
-    return {
-      moneda: 'USD',
-      identificadorFiscalLabel: 'Documento / ID',
-      datosTransferenciaLabel: 'Cuenta Bancaria / Método de Pago',
     };
   }
   return {
@@ -76,8 +69,11 @@ export async function listarDojosSuperAdmin(_req, res, next) {
         id: d.id,
         nombre: d.nombre,
         slug: d.slug,
-        pais: d.pais,
+        pais: d.pais === 'AR' ? 'AR' : 'VE',
         moneda: d.moneda,
+        tasaBcv: d.tasaBcv !== null && d.tasaBcv !== undefined ? Number(d.tasaBcv) : null,
+        tasaEuro: d.tasaEuro !== null && d.tasaEuro !== undefined ? Number(d.tasaEuro) : null,
+        datosPagoMovil: d.datosPagoMovil,
         identificadorFiscalLabel: d.identificadorFiscalLabel,
         datosTransferenciaLabel: d.datosTransferenciaLabel,
         aliasCbu: d.aliasCbu,
@@ -123,11 +119,14 @@ export async function crearDojoYAdmin(req, res, next) {
       slug,
       pais = 'VE',
       moneda,
+      tasaBcv,
+      tasaEuro,
+      datosPagoMovil,
       identificadorFiscalLabel,
       datosTransferenciaLabel,
       aliasCbu,
       cbuCvu = '',
-      bancoPrincipal = 'Banesco / Pago Móvil / Zelle',
+      bancoPrincipal = 'Banesco',
       cuotaMensualBase = 30,
       diaVencimientoDefault = 10,
       emailReceptor,
@@ -181,18 +180,34 @@ export async function crearDojoYAdmin(req, res, next) {
       });
     }
 
-    const paisNorm = ['VE', 'AR', 'UNIVERSAL'].includes(String(pais).toUpperCase())
-      ? String(pais).toUpperCase()
-      : 'VE';
+    const paisNorm = String(pais).toUpperCase() === 'AR' ? 'AR' : 'VE';
     const defaultsPais = obtenerDefaultsRegionales(paisNorm);
-    const monedaNorm =
-      (moneda && String(moneda).trim().toUpperCase()) || defaultsPais.moneda;
+    const permitidas = paisNorm === 'AR' ? ['ARS'] : ['USD', 'VES', 'EUR'];
+    const monedaSolicitada = moneda && String(moneda).trim().toUpperCase();
+    const monedaNorm = permitidas.includes(monedaSolicitada)
+      ? monedaSolicitada
+      : defaultsPais.moneda;
     const labelDocFinal =
       (identificadorFiscalLabel && String(identificadorFiscalLabel).trim()) ||
       defaultsPais.identificadorFiscalLabel;
     const labelTransfFinal =
       (datosTransferenciaLabel && String(datosTransferenciaLabel).trim()) ||
       defaultsPais.datosTransferenciaLabel;
+
+    const tasaBcvNum =
+      paisNorm === 'VE' && tasaBcv !== undefined && tasaBcv !== null && tasaBcv !== ''
+        ? Number(tasaBcv)
+        : null;
+    const tasaEuroNum =
+      paisNorm === 'VE' && tasaEuro !== undefined && tasaEuro !== null && tasaEuro !== ''
+        ? Number(tasaEuro)
+        : null;
+    const pagoMovilFinal =
+      paisNorm === 'VE' && datosPagoMovil
+        ? typeof datosPagoMovil === 'object'
+          ? JSON.stringify(datosPagoMovil)
+          : String(datosPagoMovil).trim()
+        : null;
 
     const passwordHash = await bcrypt.hash(String(adminPassword), 10);
     const correoReceptorFinal =
@@ -207,6 +222,9 @@ export async function crearDojoYAdmin(req, res, next) {
           slug: slugFinal,
           pais: paisNorm,
           moneda: monedaNorm,
+          tasaBcv: Number.isFinite(tasaBcvNum) && tasaBcvNum > 0 ? tasaBcvNum : null,
+          tasaEuro: Number.isFinite(tasaEuroNum) && tasaEuroNum > 0 ? tasaEuroNum : null,
+          datosPagoMovil: pagoMovilFinal || null,
           identificadorFiscalLabel: labelDocFinal,
           datosTransferenciaLabel: labelTransfFinal,
           aliasCbu: paisNorm === 'AR' ? aliasTrim.toUpperCase() : aliasTrim,
@@ -303,16 +321,39 @@ export async function editarDojoSuperAdmin(req, res, next) {
 
     if (body.pais !== undefined) {
       const p = String(body.pais).trim().toUpperCase();
-      if (['VE', 'AR', 'UNIVERSAL'].includes(p)) {
-        data.pais = p;
+      if (!['VE', 'AR'].includes(p)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'La modalidad regional debe ser "VE" o "AR".',
+        });
       }
+      data.pais = p;
     }
 
     if (body.moneda !== undefined) {
       const m = String(body.moneda).trim().toUpperCase();
-      if (m.length >= 2 && m.length <= 6) {
+      if (['USD', 'VES', 'EUR', 'ARS'].includes(m)) {
         data.moneda = m;
       }
+    }
+
+    if (body.tasaBcv !== undefined) {
+      data.tasaBcv =
+        body.tasaBcv === null || body.tasaBcv === '' ? null : Number(body.tasaBcv) || null;
+    }
+
+    if (body.tasaEuro !== undefined) {
+      data.tasaEuro =
+        body.tasaEuro === null || body.tasaEuro === '' ? null : Number(body.tasaEuro) || null;
+    }
+
+    if (body.datosPagoMovil !== undefined) {
+      data.datosPagoMovil =
+        body.datosPagoMovil === null || body.datosPagoMovil === ''
+          ? null
+          : typeof body.datosPagoMovil === 'object'
+            ? JSON.stringify(body.datosPagoMovil)
+            : String(body.datosPagoMovil).trim();
     }
 
     if (body.identificadorFiscalLabel !== undefined && String(body.identificadorFiscalLabel).trim()) {

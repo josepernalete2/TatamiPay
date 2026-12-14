@@ -3,74 +3,126 @@ import { Building2, CheckCircle2, Loader2, MailPlus, Sparkles, Wallet, X } from 
 import api from '../../services/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { formatCurrency } from '../../utils/formatters.js';
+import { calcularEquivalenciaBolivares } from '../../utils/regionalConfig.js';
 
-function construirPlantillasMultiPais(cuotaBase = 30) {
-  const montoUsd = Number(cuotaBase) > 0 && Number(cuotaBase) < 1000 ? Number(cuotaBase).toFixed(2) : '30.00';
+function construirPlantillasPorPais(dojo) {
+  const pais = dojo?.pais === 'AR' ? 'AR' : 'VE';
+  const cuotaBase = Number(dojo?.cuotaMensualBase) || (pais === 'AR' ? 35000 : 30);
+
+  if (pais === 'AR') {
+    const montoArsFmt = new Intl.NumberFormat('es-AR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(cuotaBase);
+
+    return [
+      {
+        id: 'ar-mercadopago',
+        banco: 'Mercado Pago',
+        etiqueta: 'Argentina · Transferencia CVU',
+        badgeColor: 'bg-sky-50 text-sky-700 ring-sky-600/20',
+        descripcion:
+          'Notificación real de Mercado Pago en ARS con nombre del remitente, CUIT/CUIL y número de operación.',
+        asunto: 'Recibiste una transferencia en tu cuenta de Mercado Pago',
+        textoCorreo: `¡Hola ${dojo?.nombre || 'Dojo'}!
+Recibiste una transferencia de Juan Ignacio Pérez por $ ${montoArsFmt} en tu cuenta de Mercado Pago.
+
+CUIT/CUIL: 20-38452910-4
+Número de operación: 89451203948`,
+      },
+      {
+        id: 'ar-galicia',
+        banco: 'Banco Galicia',
+        etiqueta: 'Argentina · Ordenante + CUIT',
+        badgeColor: 'bg-orange-50 text-orange-700 ring-orange-600/20',
+        descripcion:
+          'Aviso de acreditación inmediata de Banco Galicia con ordenante en formato APELLIDO NOMBRE.',
+        asunto: 'Banco Galicia - Aviso de Transferencia Recibida',
+        textoCorreo: `Banco Galicia - Notificación de acreditación inmediata
+Importe acreditado: $ ${montoArsFmt}
+Ordenante: PEREZ JUAN IGNACIO
+CUIT del ordenante: 20-38452910-4
+Nro. de comprobante: GAL-55910234`,
+      },
+      {
+        id: 'ar-santander',
+        banco: 'Banco Santander',
+        etiqueta: 'Argentina · Código COELSA',
+        badgeColor: 'bg-rose-50 text-rose-700 ring-rose-600/20',
+        descripcion:
+          'Correo de transferencia recibida en Banco Santander con titular de origen y código COELSA.',
+        asunto: 'Santander Informa: Acreditamos una transferencia',
+        textoCorreo: `Santander te avisa: Acreditamos una transferencia en tu cuenta.
+Monto: ARS ${montoArsFmt}
+Titular origen: PEREZ JUAN IGNACIO
+CUIT/CUIL: 20-38452910-4
+Código COELSA: SAN-884019234`,
+      },
+    ];
+  }
+
+  // Modalidad Venezuela (VE): calcular monto en Bs. según tasa BCV si aplica
+  const equiv = calcularEquivalenciaBolivares(
+    cuotaBase,
+    dojo?.moneda || 'USD',
+    dojo?.tasaBcv,
+    dojo?.tasaEuro
+  );
+  const montoBsNum =
+    dojo?.moneda === 'VES'
+      ? cuotaBase
+      : equiv?.montoVes || Math.round(cuotaBase * 68.5 * 100) / 100;
+  const montoBsFmt = new Intl.NumberFormat('es-VE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(montoBsNum);
 
   return [
     {
-      id: 've-pagomovil-banesco',
-      pais: 'VE',
-      banco: 'Banesco / Mercantil (VE)',
-      etiquetaRegla: 'Venezuela · Pago Móvil (Bs.)',
+      id: 've-banesco-pm',
+      banco: 'Banesco',
+      etiqueta: 'Venezuela · Pago Móvil Bs.',
       badgeColor: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
       descripcion:
-        'Notificación de Pago Móvil en Bolívares con Cédula V- y referencia bancaria de 6 a 8 dígitos.',
+        'Notificación de Banesco Pago Móvil con monto en Bs., Cédula V-, teléfono origen y referencia.',
       asunto: 'Banesco - Notificación de Pago Móvil Recibido',
-      textoCorreo: `Banesco Banco Universal - Aviso de operación
+      textoCorreo: `Banesco Banco Universal - Aviso de Pago Móvil
 Recibiste un Pago Móvil de CARLOS EDUARDO RIVAS
 
-Monto acreditado: Bs. 1.500,00
+Monto acreditado: Bs. ${montoBsFmt}
 Cédula / RIF del ordenante: V-18456789
-Banco origen: Banco Mercantil
-Nro. de referencia: 849201
-Fecha: 10/12/2026 15:30`,
+Teléfono origen: 0414-1234567
+Nro. de referencia: 849201`,
     },
     {
-      id: 've-zelle-usd',
-      pais: 'VE',
-      banco: 'Zelle (USD)',
-      etiquetaRegla: 'Venezuela / EEUU · Zelle USD',
-      badgeColor: 'bg-violet-50 text-violet-700 ring-violet-600/20',
-      descripcion:
-        'Aviso estándar de pago recibido por Zelle en dólares con nombre del remitente y código de confirmación.',
-      asunto: 'You received money with Zelle®',
-      textoCorreo: `Carlos Eduardo Rivas sent you $${montoUsd}
-
-Payment Details:
-Amount: USD ${montoUsd}
-Sent by: Carlos Eduardo Rivas
-Confirmation number: ZEL99481203
-Memo: Cuota mensual Dojo`,
-    },
-    {
-      id: 'ar-mercadopago-galicia',
-      pais: 'AR',
-      banco: 'Mercado Pago / Galicia (AR)',
-      etiquetaRegla: 'Argentina · Transferencia ARS',
+      id: 've-mercantil-tpago',
+      banco: 'Banco Mercantil',
+      etiqueta: 'Venezuela · Tpago Mercantil',
       badgeColor: 'bg-sky-50 text-sky-700 ring-sky-600/20',
       descripcion:
-        'Correo bancario argentino en pesos ($ 35.000,00) con CUIT/CUIL y número de operación.',
-      asunto: 'Recibiste una transferencia en tu cuenta',
-      textoCorreo: `¡Hola! Recibiste una transferencia de Juan Ignacio Pérez por $ 35.000,00 en tu cuenta de Mercado Pago.
-
-CUIT/CUIL: 20-36901245-1
-Número de operación: 89451203948`,
+        'Aviso de Tpago / Pago Móvil de Banco Mercantil con identificación y referencia de 8 dígitos.',
+      asunto: 'Mercantil en Línea - Aviso de Tpago recibido',
+      textoCorreo: `Banco Mercantil - Notificación Tpago Interbancario
+Cliente origen: RIVAS CARLOS EDUARDO
+Identificación: V-18456789
+Teléfono origen: 0424-9876543
+Monto: Bs. ${montoBsFmt}
+Número de referencia: 00492817`,
     },
     {
-      id: 'universal-intl',
-      pais: 'UNIVERSAL',
-      banco: 'Formato Universal (Intl)',
-      etiquetaRegla: 'Cualquier País · Genérico',
-      badgeColor: 'bg-slate-100 text-slate-700 ring-slate-600/20',
+      id: 've-bdv-pm',
+      banco: 'Banco de Venezuela (BDV)',
+      etiqueta: 'Venezuela · PagoMóvilBDV',
+      badgeColor: 'bg-rose-50 text-rose-700 ring-rose-600/20',
       descripcion:
-        'Plantilla internacional adaptable a cualquier banco con monto, documento/remitente y Transaction ID.',
-      asunto: 'Incoming Bank Transfer Notification',
-      textoCorreo: `Transfer Confirmation
-Amount received: USD ${montoUsd}
-Sender name: Maria Fernanda Rodriguez
-Document / Tax ID: DOC-10456789
-Transaction ID: TRX-202699184`,
+        'Confirmación de PagoMóvilBDV con teléfono 0412/0414, cédula del pagador y número de referencia.',
+      asunto: 'BDVenlínea - Recepción de PagoMóvilBDV',
+      textoCorreo: `Banco de Venezuela - PagoMóvilBDV Recibido
+Ordenante: CARLOS EDUARDO RIVAS
+Cédula: V-18456789
+Celular origen: 0412-5551234
+Importe: Bs. ${montoBsFmt}
+Referencia: 773920`,
     },
   ];
 }
@@ -83,10 +135,9 @@ export default function SimularCorreoModal({
   onConciliacionExitosa,
 }) {
   const { showToast } = useToast();
-  const plantillas = useMemo(
-    () => construirPlantillasMultiPais(dojo?.cuotaMensualBase ?? 30),
-    [dojo?.cuotaMensualBase]
-  );
+  const pais = dojo?.pais === 'AR' ? 'AR' : 'VE';
+
+  const plantillas = useMemo(() => construirPlantillasPorPais(dojo), [dojo]);
 
   const [plantillaActiva, setPlantillaActiva] = useState(plantillas[0].id);
   const [asunto, setAsunto] = useState(plantillas[0].asunto);
@@ -95,24 +146,11 @@ export default function SimularCorreoModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    const paisDojo = dojo?.pais || 'VE';
-    const monedaDojo = dojo?.moneda || 'USD';
-    let sugerida = plantillas[0];
-
-    if (paisDojo === 'VE' && monedaDojo === 'USD') {
-      sugerida = plantillas.find((p) => p.id === 've-zelle-usd') || plantillas[0];
-    } else if (paisDojo === 'VE' && monedaDojo === 'VES') {
-      sugerida = plantillas.find((p) => p.id === 've-pagomovil-banesco') || plantillas[0];
-    } else if (paisDojo === 'AR') {
-      sugerida = plantillas.find((p) => p.id === 'ar-mercadopago-galicia') || plantillas[0];
-    } else if (paisDojo === 'UNIVERSAL') {
-      sugerida = plantillas.find((p) => p.id === 'universal-intl') || plantillas[0];
-    }
-
-    setPlantillaActiva(sugerida.id);
-    setAsunto(sugerida.asunto);
-    setTextoCorreo(sugerida.textoCorreo);
-  }, [isOpen, dojo?.pais, dojo?.moneda, plantillas]);
+    const inicial = plantillas[0];
+    setPlantillaActiva(inicial.id);
+    setAsunto(inicial.asunto);
+    setTextoCorreo(inicial.textoCorreo);
+  }, [isOpen, plantillas]);
 
   if (!isOpen) return null;
 
@@ -135,8 +173,7 @@ export default function SimularCorreoModal({
 
       const conciliados = respuesta?.conciliacion?.conciliaciones || [];
       const mov = respuesta?.movimiento;
-      const monedaMov = mov?.moneda || dojo?.moneda || 'USD';
-      const paisDojo = dojo?.pais || 'VE';
+      const monedaMov = mov?.moneda || dojo?.moneda || (pais === 'AR' ? 'ARS' : 'VES');
 
       if (conciliados.length > 0) {
         const match = conciliados[0];
@@ -144,19 +181,15 @@ export default function SimularCorreoModal({
           type: 'success',
           title: `¡Cuota conciliada automáticamente! (${match.alumnoNombre})`,
           description: `${mov?.bancoOrigen || 'Banco'} · ${formatCurrency(
-            match.monto,
+            mov?.monto,
             monedaMov,
-            paisDojo
-          )} · ${
-            match.regla === 'REGLA_A_ID_OPERACION'
-              ? `Regla A: Referencia #${match.numeroOperacion}`
-              : 'Regla B: Monto + Identidad / Pagador alternativo'
-          }.`,
+            pais
+          )} · Ref. #${match.numeroOperacion}.`,
         });
       } else if (respuesta?.duplicado) {
         showToast({
           type: 'warning',
-          title: 'Referencia bancaria ya registrada anteriormente',
+          title: 'Referencia bancaria ya registrada',
           description: `La operación #${mov?.numeroOperacion} ya había ingresado en la cuenta del dojo.`,
         });
       } else {
@@ -166,8 +199,8 @@ export default function SimularCorreoModal({
           description: `Se recibieron ${formatCurrency(
             mov?.monto,
             monedaMov,
-            paisDojo
-          )} de "${mov?.remitenteNombre}". Cargá un alumno con ese nombre/cédula o monto para emparejarlo.`,
+            pais
+          )} de "${mov?.remitenteNombre}". Verificá que el monto y nombre/documento coincidan con un alumno pendiente.`,
         });
       }
 
@@ -188,8 +221,7 @@ export default function SimularCorreoModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
-      <div className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        {/* Cabecera */}
+      <div className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A] px-6 py-4 text-white">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400 ring-1 ring-inset ring-emerald-500/30">
@@ -197,11 +229,10 @@ export default function SimularCorreoModal({
             </div>
             <div>
               <h2 className="text-base font-bold text-white">
-                Simulador de Correo Bancario (Venezuela · Argentina · Universal)
+                Simulador de Correo Bancario ({pais === 'AR' ? '🇦🇷 Argentina' : '🇻🇪 Venezuela'})
               </h2>
               <p className="text-xs text-slate-400">
-                Probá el motor de conciliación enviando un correo a{' '}
-                <code className="text-emerald-400">POST /api/webhooks/email-banco/{slugDojo}</code>
+                Plantillas adaptadas automáticamente a la modalidad regional de {dojo?.nombre}
               </p>
             </div>
           </div>
@@ -215,12 +246,11 @@ export default function SimularCorreoModal({
         </div>
 
         <form onSubmit={handleSimularIngreso} className="flex-1 space-y-5 overflow-y-auto p-6">
-          {/* Selector de 4 plantillas multi-país */}
           <div>
             <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-              1. Elegí un formato bancario de prueba (podés editar los datos abajo con el nombre de tu alumno)
+              1. Elegí un banco de {pais === 'AR' ? 'Argentina' : 'Venezuela'}
             </label>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-2.5 sm:grid-cols-3">
               {plantillas.map((pl) => {
                 const activa = plantillaActiva === pl.id;
                 return (
@@ -244,7 +274,7 @@ export default function SimularCorreoModal({
                     <span
                       className={`mt-1.5 inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${pl.badgeColor}`}
                     >
-                      {pl.etiquetaRegla}
+                      {pl.etiqueta}
                     </span>
                     <p className="mt-1.5 line-clamp-3 text-[11px] leading-snug text-slate-600">
                       {pl.descripcion}
@@ -257,7 +287,7 @@ export default function SimularCorreoModal({
 
           <div>
             <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Asunto del correo recibido
+              Asunto del correo
             </label>
             <input
               type="text"
@@ -270,10 +300,10 @@ export default function SimularCorreoModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-700">
-                2. Cuerpo del correo (poné el nombre, cédula/DNI, referencia o monto del alumno que quieras probar)
+                2. Cuerpo del correo (editá el nombre, {pais === 'AR' ? 'CUIT/DNI' : 'Cédula/Teléfono'} o referencia de tu alumno)
               </label>
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
-                <Sparkles className="h-3 w-3" /> Detector Multi-País activo
+                <Sparkles className="h-3 w-3" /> Motor {pais} activo
               </span>
             </div>
             <textarea
@@ -307,7 +337,7 @@ export default function SimularCorreoModal({
               ) : (
                 <>
                   <Wallet className="h-4 w-4" />
-                  <span>Simular entrada en cuenta</span>
+                  <span>Simular entrada bancaria</span>
                 </>
               )}
             </button>

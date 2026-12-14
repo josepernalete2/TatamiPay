@@ -69,11 +69,50 @@ const STOPWORDS_NOMBRES = new Set([
   'ci',
 ]);
 
-/**
- * Limpia HTML básico y entidades comunes presentes en correos bancarios reenviados o webhooks.
- * @param {string} raw
- * @returns {string}
- */
+const CATALOGO_BANCOS_VE = [
+  { nombre: 'Banco de Venezuela (BDV)', regex: /\b(banco\s+de\s+venezuela|bdvenlinea|pagomovilbdv|\bbdv\b)\b/i },
+  { nombre: 'Banesco', regex: /\b(banesco|banesconline)\b/i },
+  { nombre: 'Banco Mercantil', regex: /\b(banco\s*mercantil|mercantil\s+en\s+l[ií]nea|\btpago\b|\bmercantil\b)\b/i },
+  { nombre: 'BBVA Provincial', regex: /\b(bbva\s*provincial|banco\s*provincial|provinet|\bprovincial\b)\b/i },
+  { nombre: 'Bancamiga', regex: /\b(bancamiga)\b/i },
+  { nombre: 'Banco Nacional de Crédito (BNC)', regex: /\b(banco\s+nacional\s+de\s+cr[eé]dito|bncnet|\bbnc\b)\b/i },
+  { nombre: 'Banplus', regex: /\b(banplus)\b/i },
+  { nombre: 'Banco Exterior', regex: /\b(banco\s*exterior|exterior\s+nexu)\b/i },
+  { nombre: 'Banco Bicentenario', regex: /\b(banco\s*bicentenario|\bbicentenario\b)\b/i },
+  { nombre: 'Banco del Tesoro', regex: /\b(banco\s+del\s+tesoro|\btesoro\b)\b/i },
+  { nombre: 'BFC (Banco Fondo Común)', regex: /\b(banco\s+fondo\s+com[uú]n|\bbfc\b)\b/i },
+  { nombre: 'Banco Caroní', regex: /\b(banco\s*caron[ií]|\bcaron[ií]\b)\b/i },
+  { nombre: 'Banco Activo', regex: /\b(banco\s*activo)\b/i },
+  { nombre: 'Bancaribe', regex: /\b(bancaribe)\b/i },
+  { nombre: '100% Banco', regex: /100%\s*banco/i },
+  { nombre: 'Banco Plaza', regex: /\b(banco\s*plaza)\b/i },
+  { nombre: 'Sofitasa', regex: /\b(sofitasa)\b/i },
+  { nombre: 'Mi Banco', regex: /\b(mi\s+banco)\b/i },
+  { nombre: 'DelSur', regex: /\b(delsur|banco\s+delsur)\b/i },
+  { nombre: 'Bancrecer', regex: /\b(bancrecer)\b/i },
+  { nombre: 'Zelle', regex: /\b(zelle|zellepay)\b|\bsent\s+you\s+\$[0-9]|\bZEL[A-Z0-9]{5,}\b/i },
+];
+
+const CATALOGO_BANCOS_AR = [
+  { nombre: 'Mercado Pago', regex: /\b(mercado\s*pago|mercadopago|mp\s+transferencia|cvu\s*00000031)\b/i },
+  { nombre: 'Banco Galicia', regex: /\b(banco\s*galicia|galicia|online\s*banking\s*galicia)\b/i },
+  { nombre: 'Banco Santander', regex: /\b(santander|banco\s*santander|santander\s*r[ií]o)\b/i },
+  { nombre: 'BBVA Argentina', regex: /\b(bbva\s*argentina|bbva\s*franc[eé]s|banco\s*franc[eé]s|\bbbva\b)\b/i },
+  { nombre: 'Banco Macro', regex: /\b(banco\s*macro|macro\s*online|\bmacro\b)\b/i },
+  { nombre: 'Banco Nación (BNA)', regex: /\b(banco\s*naci[oó]n|bna\+|\bbna\b)\b/i },
+  { nombre: 'Banco Provincia', regex: /\b(banco\s*provincia|cuenta\s*dni|\bbapro\b)\b/i },
+  { nombre: 'Banco Ciudad', regex: /\b(banco\s*ciudad)\b/i },
+  { nombre: 'Brubank', regex: /\b(brubank)\b/i },
+  { nombre: 'Ualá', regex: /\b(ual[aá]|uala\s*bis)\b/i },
+  { nombre: 'Naranja X', regex: /\b(naranja\s*x)\b/i },
+  { nombre: 'Personal Pay', regex: /\b(personal\s*pay)\b/i },
+  { nombre: 'Banco ICBC', regex: /\b(banco\s*icbc|\bicbc\b)\b/i },
+  { nombre: 'Banco HSBC', regex: /\b(banco\s*hsbc|\bhsbc\b)\b/i },
+  { nombre: 'Banco Patagonia', regex: /\b(banco\s*patagonia|\bpatagonia\b)\b/i },
+  { nombre: 'Banco Supervielle', regex: /\b(banco\s*supervielle|\bsupervielle\b)\b/i },
+  { nombre: 'Banco Credicoop', regex: /\b(banco\s*credicoop|\bcredicoop\b)\b/i },
+];
+
 export function limpiarTextoCorreo(raw = '') {
   if (!raw || typeof raw !== 'string') return '';
 
@@ -103,12 +142,6 @@ export function limpiarTextoCorreo(raw = '') {
     .trim();
 }
 
-/**
- * Convierte un string monetario universal ("Bs. 1.500,00", "$ 30.00", "$ 35.000,00", "USD 30", "EUR 45,50")
- * a número decimal con precisión de centavos.
- * @param {string | number} valorRaw
- * @returns {number | null}
- */
 export function parsearMontoUniversal(valorRaw) {
   if (typeof valorRaw === 'number' && Number.isFinite(valorRaw)) {
     return Math.round(valorRaw * 100) / 100;
@@ -117,7 +150,7 @@ export function parsearMontoUniversal(valorRaw) {
 
   let limpio = valorRaw
     .replace(
-      /(?:Bs\.?\s*D?\.?|Bs\.?\s*S?\.?|VES|Bol[ií]vares|ARS|AR\$|USD|US\$|U\$S|EUR|COP|MXN|CLP|PEN|BRL|€|\$|\s)/gi,
+      /(?:Bs\.?\s*D?\.?|Bs\.?\s*S?\.?|VES|Bol[ií]vares|ARS|AR\$|USD|US\$|U\$S|EUR|€|\$|\s)/gi,
       ''
     )
     .replace(/[^0-9.,-]/g, '')
@@ -133,10 +166,10 @@ export function parsearMontoUniversal(valorRaw) {
     const ultimaComa = limpio.lastIndexOf(',');
     const ultimoPunto = limpio.lastIndexOf('.');
     if (ultimaComa > ultimoPunto) {
-      // Formato latino (VE / AR / ES): 1.500,00 o 35.000,00
+      // Formato VE / AR: 1.500,00 o 35.000,00
       limpio = limpio.replace(/\./g, '').replace(',', '.');
     } else {
-      // Formato anglosajón (Zelle / US): 1,500.00
+      // Formato Zelle / US: 1,500.00
       limpio = limpio.replace(/,/g, '');
     }
   } else if (tieneComa) {
@@ -151,7 +184,6 @@ export function parsearMontoUniversal(valorRaw) {
     if (partes.length > 2) {
       limpio = limpio.replace(/\./g, '');
     } else if (partes.length === 2 && partes[1].length === 3) {
-      // Punto seguido de exactamente 3 dígitos es separador de miles (ej. "35.000" o "1.500")
       limpio = `${partes[0]}${partes[1]}`;
     }
   }
@@ -162,21 +194,16 @@ export function parsearMontoUniversal(valorRaw) {
   return Math.round(numero * 100) / 100;
 }
 
-// Alias de compatibilidad
 export const parsearMontoFormatoAR = parsearMontoUniversal;
 
-/**
- * Detecta la moneda mencionada en el texto del correo bancario o recurre a la moneda del dojo.
- * @param {string} texto
- * @param {string} [monedaFallback]
- * @returns {string}
- */
-export function detectarMonedaCorreo(texto = '', monedaFallback = 'USD') {
+export function detectarMonedaCorreo(texto = '', pais = 'VE', monedaFallback = 'USD') {
+  if (pais === 'AR') {
+    if (/\b(?:USD|US\$|U\$S)\b/i.test(texto)) return 'USD';
+    return 'ARS';
+  }
+
   if (/\b(?:VES|Bol[ií]vares|Bs\.?\s*D?|Bs\.?\s*S?)\b|(?:^|\s)Bs\.?\s*[0-9]/i.test(texto)) {
     return 'VES';
-  }
-  if (/\b(?:ARS|AR\$|pesos\s+argentinos)\b/i.test(texto)) {
-    return 'ARS';
   }
   if (/\b(?:EUR|euros?)\b|€/i.test(texto)) {
     return 'EUR';
@@ -184,154 +211,125 @@ export function detectarMonedaCorreo(texto = '', monedaFallback = 'USD') {
   if (/\b(?:USD|US\$|U\$S|zelle|d[oó]lares)\b/i.test(texto)) {
     return 'USD';
   }
-  if (/\bCOP\b/i.test(texto)) return 'COP';
-  if (/\bMXN\b/i.test(texto)) return 'MXN';
+  if (/\b(?:ARS|AR\$|pesos\s+argentinos)\b/i.test(texto)) {
+    return 'ARS';
+  }
 
-  return monedaFallback || 'USD';
+  return monedaFallback || (pais === 'AR' ? 'ARS' : 'USD');
 }
 
 /**
- * Detecta la entidad bancaria o billetera (Venezuela, Argentina e Internacional / Zelle).
- * @param {string} texto
- * @param {{ asunto?: string, remitenteEmail?: string, pais?: string }} metadata
- * @returns {string}
+ * Detecta la entidad bancaria priorizando el catálogo oficial del país del dojo (`VE` o `AR`).
  */
 export function detectarBancoUniversal(texto, metadata = {}) {
+  const pais = String(metadata.pais || 'VE').toUpperCase();
   const fuente = `${metadata.remitenteEmail || ''} ${metadata.asunto || ''} ${texto}`.toLowerCase();
 
-  const bancos = [
-    // Internacional / EEUU / Venezuela USD
-    {
-      nombre: 'Zelle',
-      regex: /\b(zelle|zellepay)\b|\bsent\s+you\s+\$[0-9]|\bZEL[A-Z0-9]{5,}\b/i,
-    },
+  const listaPriorizada =
+    pais === 'AR'
+      ? [...CATALOGO_BANCOS_AR, ...CATALOGO_BANCOS_VE]
+      : [...CATALOGO_BANCOS_VE, ...CATALOGO_BANCOS_AR];
 
-    // Venezuela
-    { nombre: 'Banesco', regex: /\b(banesco|banesconline)\b/i },
-    { nombre: 'Banco Mercantil', regex: /\b(banco\s*mercantil|mercantil\s+en\s+l[ií]nea|\btpago\b|\bmercantil\b)\b/i },
-    { nombre: 'Banco de Venezuela (BDV)', regex: /\b(banco\s+de\s+venezuela|bdvenlinea|pagomovilbdv|\bbdv\b)\b/i },
-    { nombre: 'BBVA Provincial', regex: /\b(bbva\s*provincial|banco\s*provincial|provinet|\bprovincial\b)\b/i },
-    { nombre: 'Bancamiga', regex: /\b(bancamiga)\b/i },
-    { nombre: 'BNC', regex: /\b(banco\s+nacional\s+de\s+cr[eé]dito|bncnet|\bbnc\b)\b/i },
-    { nombre: 'Bancaribe', regex: /\b(bancaribe)\b/i },
-
-    // Argentina
-    { nombre: 'Mercado Pago', regex: /\b(mercado\s*pago|mercadopago|mp\s+transferencia|cvu\s*00000031)\b/i },
-    { nombre: 'Banco Galicia', regex: /\b(banco\s*galicia|galicia|online\s*banking\s*galicia)\b/i },
-    { nombre: 'Santander', regex: /\b(santander|banco\s*santander|santander\s*r[ií]o)\b/i },
-    { nombre: 'BBVA', regex: /\b(bbva|bbva\s*franc[eé]s|banco\s*franc[eé]s)\b/i },
-    { nombre: 'Banco Macro', regex: /\b(banco\s*macro|macro\s*online|\bmacro\b)\b/i },
-    { nombre: 'Brubank', regex: /\b(brubank)\b/i },
-    { nombre: 'Ualá', regex: /\b(ual[aá]|uala\s*bis)\b/i },
-    { nombre: 'Naranja X', regex: /\b(naranja\s*x)\b/i },
-    { nombre: 'Banco Nación', regex: /\b(banco\s*naci[oó]n|bna\+|\bbna\b)\b/i },
-    { nombre: 'Banco Provincia', regex: /\b(banco\s*provincia|cuenta\s*dni)\b/i },
-
-    // Bancos Internacionales frecuentes con Zelle / Wire
-    { nombre: 'Bank of America', regex: /\b(bank\s+of\s+america|bofa)\b/i },
-    { nombre: 'Chase', regex: /\b(jpmorgan\s+chase|chase\s+bank|\bchase\b)\b/i },
-    { nombre: 'Wells Fargo', regex: /\b(wells\s+fargo)\b/i },
-    { nombre: 'PayPal', regex: /\b(paypal)\b/i },
-    { nombre: 'Binance Pay', regex: /\b(binance\s*pay|binance)\b/i },
-  ];
-
-  for (const banco of bancos) {
+  for (const banco of listaPriorizada) {
     if (banco.regex.test(fuente)) {
       return banco.nombre;
     }
   }
 
   if (/\bpago\s*m[oó]vil\b/i.test(fuente)) {
-    return 'Pago Móvil (VE)';
+    return 'Pago Móvil Interbancario';
   }
 
-  return 'Transferencia Bancaria';
+  return pais === 'AR' ? 'Transferencia Bancaria AR' : 'Transferencia Bancaria VE';
 }
 
 export const detectarBancoOrigenAR = detectarBancoUniversal;
 
 /**
- * Extrae y normaliza identificadores fiscales/personales:
- * - Venezuela: Cédula (V-12345678 / E-81234567) y RIF (J-40123456-7 / G-... / P-...)
- * - Argentina: CUIT / CUIL (XX-XXXXXXXX-X)
- * - Universal: Documento / Tax ID etiquetado
+ * Extrae el teléfono móvil de origen en notificaciones de Pago Móvil en Venezuela (0412, 0414, 0424, 0416, 0426).
  * @param {string} texto
  * @returns {string | null}
  */
-export function extraerDocumentoFiscalUniversal(texto) {
+export function extraerTelefonoPagoMovilVE(texto) {
+  if (!texto) return null;
+  const regexTelVe =
+    /(?:tel[eé]fono(?:\s+origen)?|celular|m[oó]vil|origen)?\s*[:#-]?\s*(?:\+?58[-\s.]?|0)(412|414|424|416|426)[-\s.]?(\d{3})[-\s.]?(\d{4})\b/i;
+  const match = texto.match(regexTelVe);
+  if (match) {
+    return `0${match[1]}-${match[2]}${match[3]}`;
+  }
+  return null;
+}
+
+/**
+ * Extrae Cédula / RIF en Venezuela (`V-`, `E-`, `J-`) o CUIT / CUIL en Argentina (`XX-XXXXXXXX-X`),
+ * priorizando el formato del país del dojo.
+ */
+export function extraerDocumentoFiscalUniversal(texto, pais = 'VE') {
   if (!texto) return null;
 
-  // 1. Venezuela: Cédula o RIF con prefijo V, E, J, P, G (ej. V-18456789, V18.456.789, J-40123456-7)
-  const regexVeContextual =
-    /(?:c[eé]dula|ci|rif|documento|identificaci[oó]n|pagador|ordenante|origen)?\s*[:#-]?\s*\b([VEJPG])[-\s.]?(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})(?:[-\s.](\d))?\b/i;
-  const matchVe = texto.match(regexVeContextual);
-  if (matchVe) {
-    const letra = matchVe[1].toUpperCase();
-    const cuerpo = matchVe[2].replace(/\D/g, '');
-    const digitoRif = matchVe[3];
-    if (cuerpo.length >= 5 && cuerpo.length <= 9) {
-      return digitoRif ? `${letra}-${cuerpo}-${digitoRif}` : `${letra}-${cuerpo}`;
+  const extraerVe = () => {
+    const regexVe =
+      /(?:c[eé]dula|ci|rif|documento|identificaci[oó]n|pagador|ordenante|origen)?\s*[:#-]?\s*\b([VEJPG])[-\s.]?(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})(?:[-\s.](\d))?\b/i;
+    const matchVe = texto.match(regexVe);
+    if (matchVe) {
+      const letra = matchVe[1].toUpperCase();
+      const cuerpo = matchVe[2].replace(/\D/g, '');
+      const digitoRif = matchVe[3];
+      if (cuerpo.length >= 5 && cuerpo.length <= 9) {
+        return digitoRif ? `${letra}-${cuerpo}-${digitoRif}` : `${letra}-${cuerpo}`;
+      }
     }
-  }
+    return null;
+  };
 
-  // 2. Argentina: CUIT/CUIL etiquetado o general (sin colisionar con CBU/CVU de 22 dígitos)
-  const regexCuitContextual =
-    /(?:cuit|cuil|cuit\/cuil|identificaci[oó]n(?:\s+tributaria)?)(?:\s+del\s+(?:ordenante|remitente|origen))?\s*[:#-]?\s*(?<!\d)(20|23|24|27|30|33|34)[-\s.]?(\d{8})[-\s.]?(\d)(?!\d)/i;
-  const matchCuitCtx = texto.match(regexCuitContextual);
-  if (matchCuitCtx) {
-    return `${matchCuitCtx[1]}-${matchCuitCtx[2]}-${matchCuitCtx[3]}`;
-  }
+  const extraerAr = () => {
+    const regexCuitCtx =
+      /(?:cuit|cuil|cuit\/cuil|identificaci[oó]n(?:\s+tributaria)?)(?:\s+del\s+(?:ordenante|remitente|origen))?\s*[:#-]?\s*(?<!\d)(20|23|24|27|30|33|34)[-\s.]?(\d{8})[-\s.]?(\d)(?!\d)/i;
+    const matchCtx = texto.match(regexCuitCtx);
+    if (matchCtx) {
+      return `${matchCtx[1]}-${matchCtx[2]}-${matchCtx[3]}`;
+    }
 
-  const regexCuitGeneral = /(?<![\d-])(20|23|24|27|30|33|34)[-\s](\d{8})[-\s](\d)(?![\d-])/g;
-  const matchCuitGen = regexCuitGeneral.exec(texto);
-  if (matchCuitGen) {
-    return `${matchCuitGen[1]}-${matchCuitGen[2]}-${matchCuitGen[3]}`;
-  }
+    const regexCuitGen = /(?<![\d-])(20|23|24|27|30|33|34)[-\s](\d{8})[-\s](\d)(?![\d-])/g;
+    const matchGen = regexCuitGen.exec(texto);
+    if (matchGen) {
+      return `${matchGen[1]}-${matchGen[2]}-${matchGen[3]}`;
+    }
 
-  const regexCuitSinGuion =
-    /(?:cuit|cuil)\s*[:#-]?\s*(?<!\d)(20|23|24|27|30|33|34)(\d{8})(\d)(?!\d)/i;
-  const matchSinGuion = texto.match(regexCuitSinGuion);
-  if (matchSinGuion) {
-    return `${matchSinGuion[1]}-${matchSinGuion[2]}-${matchSinGuion[3]}`;
-  }
+    const regexCuitSinGuion =
+      /(?:cuit|cuil)\s*[:#-]?\s*(?<!\d)(20|23|24|27|30|33|34)(\d{8})(\d)(?!\d)/i;
+    const matchSinGuion = texto.match(regexCuitSinGuion);
+    if (matchSinGuion) {
+      return `${matchSinGuion[1]}-${matchSinGuion[2]}-${matchSinGuion[3]}`;
+    }
+    return null;
+  };
 
-  // 3. Universal: etiqueta explícita de Documento / ID / NIT / RUT
-  const regexUniversalId =
-    /(?:documento|dni|c[eé]dula|tax\s*id|id\s+del\s+(?:ordenante|pagador|remitente)|nit|rut)\s*[:#=-]\s*([A-Z0-9][A-Z0-9.-]{4,18})/i;
-  const matchUni = texto.match(regexUniversalId);
-  if (matchUni?.[1]) {
-    return matchUni[1].trim();
+  if (String(pais).toUpperCase() === 'AR') {
+    return extraerAr() || extraerVe();
   }
-
-  return null;
+  return extraerVe() || extraerAr();
 }
 
 export const extraerCuitCuilAR = extraerDocumentoFiscalUniversal;
 
-/**
- * Extrae el monto acreditado (en USD, VES/Bs., ARS, EUR o formato universal).
- * @param {string} texto
- * @returns {number | null}
- */
 function extraerMontoCorreoUniversal(texto) {
   const numPattern =
     '([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{1,9}(?:[.,][0-9]{1,2})?)';
-  const monedaPrefix = '(?:Bs\\.?\\s*D?\\.?|Bs\\.?\\s*S?\\.?|VES|USD|US\\$|U\\$S|ARS|AR\\$|EUR|COP|MXN|€|\\$)';
+  const monedaPrefix =
+    '(?:Bs\\.?\\s*D?\\.?|Bs\\.?\\s*S?\\.?|VES|USD|US\\$|U\\$S|ARS|AR\\$|EUR|€|\\$)';
 
   const patrones = [
-    // 1. Etiquetas explícitas en español o inglés con símbolo/código de moneda antes o después
     new RegExp(
       `(?:monto(?:\\s+acreditado|\\s+recibido|\\s+de\\s+la\\s+operaci[oó]n)?|importe(?:\\s+total)?|amount|total(?:\\s+received|\\s+recibido)?|valor|acreditamos|recibiste|received|sent\\s+you|te\\s+transfirieron|te\\s+enviaron)\\s*(?:un\\s+pago(?:\\s+m[oó]vil)?\\s+(?:por|de)\\s*|una\\s+transferencia\\s+(?:por|de)\\s*)?[:=]?\\s*${monedaPrefix}\\s*${numPattern}`,
       'i'
     ),
-    // 2. Etiqueta explícita seguida de número y luego código de moneda ("Monto: 1.500,00 Bs" / "Amount: 30.00 USD")
     new RegExp(
       `(?:monto(?:\\s+acreditado)?|importe|amount|total|valor)\\s*[:=]\\s*${numPattern}\\s*(?:Bs\\.?|VES|Bol[ií]vares|USD|ARS|EUR|pesos|d[oó]lares)?`,
       'i'
     ),
-    // 3. Símbolo o código de moneda explícito seguido del importe ("Bs. 1.500,00", "$ 30.00", "USD 30", "$ 35.000,00")
     new RegExp(`${monedaPrefix}\\s*${numPattern}`, 'i'),
-    // 4. Número seguido de moneda explícita ("1.500,00 Bs.", "30.00 USD")
     new RegExp(`${numPattern}\\s*(?:Bs\\.?|VES|USD|ARS|EUR)\\b`, 'i'),
   ];
 
@@ -348,28 +346,22 @@ function extraerMontoCorreoUniversal(texto) {
   return null;
 }
 
-/**
- * Extrae el número de referencia / operación / comprobante (soportando referencias de Pago Móvil VE de 4 a 12 dígitos,
- * Zelle Confirmation Numbers, COELSA AR y Transaction IDs universales).
- * @param {string} texto
- * @returns {string | null}
- */
 function extraerNumeroOperacionUniversal(texto) {
   const patrones = [
-    // "Nro. de referencia: 849201", "Número de operación: 89451203948", "Transaction ID: TX-99281", "Confirmation number: ZEL99182"
-    /(?:n[úu]mero|nro\.?|n[°º]|id|c[óo]digo|num\.?)?\s*(?:de\s+)?(?:referencia|operaci[óo]n|comprobante|transacci[óo]n|transferencia|movimiento|confirmaci[óo]n|identificaci[óo]n|coelsa|transaction(?:\s+id)?|confirmation(?:\s+number|\s+code)?|reference(?:\s+number|\s+id)?|receipt(?:\s+id)?)\s*[:#°º=-]\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/i,
-    // "Ref: 5839", "Ref. 00492817", "Operación #84920193"
-    /\b(?:ref\.?|referencia|operaci[óo]n|comprobante|transacci[óo]n|confirmaci[óo]n)\s*(?:nro\.?|n[°º]|#|:|-)\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/i,
-    /\boperaci[óo]n\s+#([0-9]{4,25})\b/i,
+    /(?:n[úu]mero|nro\.?|n[°º]|id|c[óo]digo|num\.?)?\s*(?:de\s+)?(?:referencia|operaci[óo]n|comprobante|transacci[óo]n|transferencia|movimiento|confirmaci[óo]n|coelsa|transaction(?:\s+id)?|confirmation(?:\s+number|\s+code)?|reference(?:\s+number|\s+id)?|receipt(?:\s+id)?)\s*[:#°º=-]\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
+    /\b(?:ref\.?|referencia|operaci[óo]n|comprobante|transacci[óo]n|confirmaci[óo]n)\s*(?:nro\.?|n[°º]|#|:|-)\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
+    /\boperaci[óo]n\s+#([0-9]{4,25})\b/gi,
   ];
 
   for (const patron of patrones) {
-    const match = texto.match(patron);
-    if (match?.[1]) {
-      const candidato = match[1].trim();
-      // Evitar capturar palabras genéricas como "BANCARIA" o "RECIBIDA"
-      if (/\d/.test(candidato) || candidato.length >= 8) {
-        return candidato;
+    let match;
+    while ((match = patron.exec(texto)) !== null) {
+      if (match?.[1]) {
+        const candidato = match[1].trim();
+        const esCedulaRif = /^[VEJPG]-?\d{5,9}(?:-\d)?$/i.test(candidato);
+        if (!esCedulaRif && (/\d/.test(candidato) || candidato.length >= 8)) {
+          return candidato;
+        }
       }
     }
   }
@@ -382,7 +374,10 @@ function limpiarNombreExtraido(nombreRaw) {
 
   return nombreRaw
     .replace(/\((?:cuit|cuil|dni|c[eé]dula|ci|rif|id)[^)]*\)/gi, '')
-    .replace(/\b(?:cuit|cuil|dni|c[eé]dula|rif|cbu|cvu|alias|banco|cuenta|tel[eé]fono|celular|referencia|ref)\b.*$/i, '')
+    .replace(
+      /\b(?:cuit|cuil|dni|c[eé]dula|rif|cbu|cvu|alias|banco|cuenta|tel[eé]fono|celular|referencia|ref)\b.*$/i,
+      ''
+    )
     .replace(/\s+(?:por|de|for)\s+(?:Bs\.?|VES|USD|US\$|ARS|AR\$|EUR|€|\$)\s*[0-9.,]+.*$/i, '')
     .replace(/\s+sent\s+you.*$/i, '')
     .replace(/^[\s:,-]+|[\s:.,;-]+$/g, '')
@@ -393,18 +388,12 @@ function limpiarNombreExtraido(nombreRaw) {
 function esIdentificadorFiscalONumero(texto = '') {
   const t = texto.trim();
   if (!t) return true;
-  // Descartar valores que sean Cédula/RIF (V-18456789), CUIT (20-12345678-9) o sin al menos 2 letras seguidas
   if (/^[VEJPG][-\s.]?\d{5,9}(?:[-\s.]?\d)?$/i.test(t)) return true;
   if (/^\d{2}[-\s.]?\d{7,8}[-\s.]?\d$/.test(t)) return true;
   if (!/[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}/.test(t)) return true;
   return false;
 }
 
-/**
- * Extrae el nombre del remitente / ordenante para bancos de Venezuela, Zelle, Argentina y formato Universal.
- * @param {string} texto
- * @returns {string | null}
- */
 function extraerRemitenteNombreUniversal(texto) {
   const patronesEtiquetados = [
     /(?<!(?:cuit|cuil|dni|c[eé]dula|rif|documento|id)\s+(?:del\s+|de\s+)?)(?:nombre\s+(?:y\s+apellido\s+)?del\s+(?:ordenante|remitente|pagador|cliente)|cliente\s+origen|titular\s+(?:de\s+)?origen|beneficiario\s+origen|cuenta\s+origen\s+titular|ordenante|remitente|enviado\s+por|transferido\s+por|pagador|sent\s+by|sender(?:\s+name)?|payer)\s*[:=-]\s*([^\n\r|;]{3,70})/gi,
@@ -412,7 +401,7 @@ function extraerRemitenteNombreUniversal(texto) {
   ];
 
   const nombresBancosExcluidos =
-    /^(mercado\s*pago|banco|santander|galicia|bbva|provincial|macro|brubank|ual[aá]|banesco|mercantil|bdv|bancamiga|bnc|zelle)$/i;
+    /^(mercado\s*pago|banco|santander|galicia|bbva|provincial|macro|brubank|ual[aá]|banesco|mercantil|bdv|bancamiga|bnc|banplus|zelle)$/i;
 
   for (const patron of patronesEtiquetados) {
     let match;
@@ -431,10 +420,8 @@ function extraerRemitenteNombreUniversal(texto) {
   }
 
   const patronesConversacionales = [
-    // Zelle inglés: "Carlos Eduardo Rivas sent you $30.00" / "Zelle payment from Maria Rodriguez"
     /(?:^|\n)[ \t]*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+(?:[ \t]+[A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+){1,4})[ \t]+sent[ \t]+you[ \t]+(?:\$|USD|US\$|money|[0-9])/im,
     /zelle(?:[ \t]+payment)?[ \t]+from[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:for|of|\$|USD|on)|[\n\r.]|$)/i,
-    // Pago Móvil / Zelle / MP español: "Recibiste un Pago Móvil de CARLOS RIVAS\n" o "... por Bs. 1.500,00"
     /recibiste[ \t]+(?:una[ \t]+|un[ \t]+)?(?:transferencia|pago[ \t]+m[oó]vil|pago(?:[ \t]+con[ \t]+zelle)?|dinero)[ \t]+de[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|de[ \t]+\$|de[ \t]+Bs|de[ \t]+USD|de[ \t]+ARS|Bs\.?|\$|con[ \t]+cuit|cuit|cuil|c[eé]dula|rif|el[ \t]+\d|en[ \t]+tu)|[\n\r.]|$)/i,
     /pago[ \t]+m[oó]vil[ \t]+(?:recibido[ \t]+)?de[ \t]*[:=-]?[ \t]*([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|Bs\.?|\$|c[eé]dula|rif|tel)|[\n\r.]|$)/i,
     /te[ \t]+(?:transfiri[óo]|envi[óo](?:[ \t]+dinero)?|pag[óo])[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|\$|Bs\.?|USD|ARS|cuit|c[eé]dula)|[\n\r.]|$)/i,
@@ -445,7 +432,11 @@ function extraerRemitenteNombreUniversal(texto) {
     const match = texto.match(patron);
     if (match?.[1]) {
       const limpio = limpiarNombreExtraido(match[1]);
-      if (limpio.length >= 3 && !nombresBancosExcluidos.test(limpio)) {
+      if (
+        limpio.length >= 3 &&
+        !nombresBancosExcluidos.test(limpio) &&
+        !esIdentificadorFiscalONumero(limpio)
+      ) {
         return limpio;
       }
     }
@@ -455,23 +446,18 @@ function extraerRemitenteNombreUniversal(texto) {
 }
 
 function construirFechaRegional(anio, mesIndex, dia, hora = 12, minuto = 0, segundo = 0, pais = 'VE') {
-  const offset = pais === 'VE' ? '-04:00' : pais === 'AR' ? '-03:00' : 'Z';
+  const offset = String(pais).toUpperCase() === 'AR' ? '-03:00' : '-04:00';
   const yyyy = String(anio).padStart(4, '0');
   const mm = String(mesIndex + 1).padStart(2, '0');
   const dd = String(dia).padStart(2, '0');
   const hh = String(hora).padStart(2, '0');
   const mi = String(minuto).padStart(2, '0');
   const ss = String(segundo).padStart(2, '0');
-  const isoStr =
-    offset === 'Z'
-      ? `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}Z`
-      : `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}${offset}`;
-  const fecha = new Date(isoStr);
+  const fecha = new Date(`${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}${offset}`);
   return Number.isNaN(fecha.getTime()) ? null : fecha;
 }
 
 function extraerFechaAcreditacionUniversal(texto, fechaFallback, pais = 'VE') {
-  // 1. DD/MM/YYYY [HH:mm[:ss]]
   const regexNumerico =
     /\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s*(?:,|a\s+las|at|-)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:hs\.?|horas|am|pm)?)?\b/i;
   const matchNum = texto.match(regexNumerico);
@@ -481,10 +467,8 @@ function extraerFechaAcreditacionUniversal(texto, fechaFallback, pais = 'VE') {
     let anio = Number.parseInt(matchNum[3], 10);
     if (anio < 100) anio += 2000;
 
-    // En VE y AR el formato estándar es DD/MM/YYYY; si p2 > 12 y p1 <= 12 es MM/DD/YYYY (ej. Zelle US)
     const dia = p2 > 12 && p1 <= 12 ? p2 : p1;
     const mes = (p2 > 12 && p1 <= 12 ? p1 : p2) - 1;
-
     const hora = matchNum[4] !== undefined ? Number.parseInt(matchNum[4], 10) : 12;
     const min = matchNum[5] !== undefined ? Number.parseInt(matchNum[5], 10) : 0;
     const seg = matchNum[6] !== undefined ? Number.parseInt(matchNum[6], 10) : 0;
@@ -495,7 +479,6 @@ function extraerFechaAcreditacionUniversal(texto, fechaFallback, pais = 'VE') {
     }
   }
 
-  // 2. Formato largo español ("10 de diciembre de 2026")
   const regexLargoEs =
     /\b(\d{1,2})\s+de\s+([a-záéíóú]+)(?:\s+de|\s+del)?\s+(\d{4})(?:\s*(?:,|a\s+las|-)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?)?/i;
   const matchLargoEs = texto.match(regexLargoEs);
@@ -513,20 +496,6 @@ function extraerFechaAcreditacionUniversal(texto, fechaFallback, pais = 'VE') {
     }
   }
 
-  // 3. Formato largo inglés ("December 10, 2026")
-  const regexLargoEn = /\b([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})\b/;
-  const matchLargoEn = texto.match(regexLargoEn);
-  if (matchLargoEn) {
-    const mes = MESES_ES_EN[matchLargoEn[1].toLowerCase()];
-    const dia = Number.parseInt(matchLargoEn[2], 10);
-    const anio = Number.parseInt(matchLargoEn[3], 10);
-    if (mes !== undefined && dia >= 1 && dia <= 31) {
-      const fecha = construirFechaRegional(anio, mes, dia, 12, 0, 0, pais);
-      if (fecha) return fecha;
-    }
-  }
-
-  // 4. Timestamp ISO
   const regexIso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\b/;
   const matchIso = texto.match(regexIso);
   if (matchIso) {
@@ -543,30 +512,34 @@ function extraerFechaAcreditacionUniversal(texto, fechaFallback, pais = 'VE') {
 }
 
 /**
- * Parsea notificaciones bancarias por correo de Venezuela (Banesco, Mercantil, BDV, Provincial,
- * Bancamiga, BNC, Zelle), Argentina (Mercado Pago, Galicia, Santander, BBVA, Macro, Brubank, Ualá)
- * y formato Universal Internacional.
- *
- * @param {string} textoCorreo
- * @param {{ pais?: string, moneda?: string, asunto?: string, remitenteEmail?: string, fechaRecibido?: string | Date }} [configDojo]
+ * Motor especializado de parseo de notificaciones bancarias para Venezuela (`VE`) y Argentina (`AR`).
  */
 export function parsearNotificacionBancariaUniversal(textoCorreo, configDojo = {}) {
   if (!textoCorreo || typeof textoCorreo !== 'string' || !textoCorreo.trim()) {
     throw new Error('El texto del correo bancario está vacío o es inválido.');
   }
 
-  const pais = configDojo.pais || 'VE';
+  const pais = String(configDojo.pais || 'VE').toUpperCase() === 'AR' ? 'AR' : 'VE';
   const monedaFallback = configDojo.moneda || (pais === 'AR' ? 'ARS' : 'USD');
 
   const textoLimpio = limpiarTextoCorreo(textoCorreo);
   const textoCombinado = configDojo.asunto ? `${configDojo.asunto}\n${textoLimpio}` : textoLimpio;
 
-  const bancoOrigen = detectarBancoUniversal(textoCombinado, configDojo);
-  const moneda = detectarMonedaCorreo(textoCombinado, monedaFallback);
+  const bancoOrigen = detectarBancoUniversal(textoCombinado, { ...configDojo, pais });
+  const moneda = detectarMonedaCorreo(textoCombinado, pais, monedaFallback);
   const monto = extraerMontoCorreoUniversal(textoCombinado);
-  const remitenteCuitCuil = extraerDocumentoFiscalUniversal(textoCombinado);
+  const documentoFiscal = extraerDocumentoFiscalUniversal(textoCombinado, pais);
+  const telefonoOrigen = pais === 'VE' ? extraerTelefonoPagoMovilVE(textoCombinado) : null;
+
+  const remitenteCuitCuil =
+    documentoFiscal && telefonoOrigen
+      ? `${documentoFiscal} · ${telefonoOrigen}`
+      : documentoFiscal || telefonoOrigen || null;
+
   const remitenteNombre =
-    extraerRemitenteNombreUniversal(textoCombinado) || 'Remitente sin identificar';
+    extraerRemitenteNombreUniversal(textoCombinado) ||
+    (telefonoOrigen ? `Pago Móvil ${telefonoOrigen}` : 'Remitente sin identificar');
+
   const fechaAcreditacion = extraerFechaAcreditacionUniversal(
     textoCombinado,
     configDojo.fechaRecibido,
@@ -595,20 +568,15 @@ export function parsearNotificacionBancariaUniversal(textoCorreo, configDojo = {
     numeroOperacionAutogenerado,
     remitenteNombre,
     remitenteCuitCuil,
+    documentoFiscal,
+    telefonoOrigen,
     fechaAcreditacion,
     textoLimpio,
   };
 }
 
-// Alias retrocompatible
 export const parsearNotificacionBancariaAR = parsearNotificacionBancariaUniversal;
 
-/**
- * Normaliza un número de referencia u operación tolerando ceros a la izquierda, '#' o guiones.
- * Si una referencia larga termina en los mismos últimos >= 6 dígitos informados por el alumno
- * (muy común en Pago Móvil de Venezuela donde un banco muestra 12 dígitos y otro los últimos 6),
- * también permite comparación por sufijo en `coincidenNumerosReferencia`.
- */
 export function normalizarNumeroOperacion(idOp) {
   if (!idOp) return '';
   const limpio = String(idOp)
@@ -629,11 +597,11 @@ export function coincidenNumerosReferencia(idBanco, idAlumno) {
   if (!a || !b) return false;
   if (a === b) return true;
 
-  // En Pago Móvil (VE) es muy habitual que el alumno ingrese los últimos 6 dígitos de una referencia de 10-12 dígitos
+  // En Pago Móvil (VE) el alumno suele informar los últimos 4 a 6 dígitos de una referencia de 8 a 12 dígitos
   if (/^\d+$/.test(a) && /^\d+$/.test(b)) {
     const menor = a.length < b.length ? a : b;
     const mayor = a.length < b.length ? b : a;
-    if (menor.length >= 6 && mayor.endsWith(menor)) {
+    if (menor.length >= 4 && mayor.endsWith(menor)) {
       return true;
     }
   }
@@ -666,67 +634,93 @@ function soloDigitos(valor) {
 }
 
 /**
- * Evalúa si el remitente bancario coincide con el alumno o con alguno de sus Pagadores Alternativos
- * (Cédula/RIF en VE, DNI/CUIT en AR, Documento/ID Universal o Nombre normalizado).
+ * Evalúa identidad en modalidad VE (Cédula/RIF, Teléfono Pago Móvil +58 / 04xx, Nombre)
+ * y modalidad AR (DNI, CUIT/CUIL, Nombre) contra Alumno y sus Pagadores Alternativos.
  */
 export function evaluarCoincidenciaIdentidad(movimiento, alumno) {
-  const digitosRemitente = soloDigitos(movimiento.remitenteCuitCuil).replace(/^0+/, '');
+  const partesIdRemitente = String(movimiento.remitenteCuitCuil || '')
+    .split(/[·|,]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const digitosDocAlumno = soloDigitos(alumno.dni).replace(/^0+/, '');
+  const digitosTelAlumno = soloDigitos(alumno.telefono).slice(-10); // últimos 10 dígitos (ej. 4141234567)
   const titulares = Array.isArray(alumno.titularesAlternativos) ? alumno.titularesAlternativos : [];
 
-  // 1. Coincidencia directa por Cédula / RIF / Documento (ej. V-18456789 === 18456789)
-  if (digitosRemitente.length >= 5 && digitosDocAlumno.length >= 5) {
-    if (digitosRemitente === digitosDocAlumno) {
-      return {
-        coincide: true,
-        puntaje: 100,
-        motivo: `Documento del remitente (${movimiento.remitenteCuitCuil}) coincide con el alumno`,
-      };
-    }
-  }
+  for (const parte of partesIdRemitente) {
+    const rawDigitsRem = soloDigitos(parte);
+    const digitosRemSinCero = rawDigitsRem.replace(/^0+/, '');
 
-  // 2. Coincidencia de DNI argentino (8 dígitos) embebido dentro de CUIT/CUIL (11 dígitos: XX-DDDDDDDD-X)
-  const rawDigitsRem = soloDigitos(movimiento.remitenteCuitCuil);
-  if (rawDigitsRem.length === 11 && digitosDocAlumno.length >= 7) {
-    const dniEnCuit = rawDigitsRem.slice(2, 10).replace(/^0+/, '');
-    if (dniEnCuit && dniEnCuit === digitosDocAlumno) {
-      return {
-        coincide: true,
-        puntaje: 100,
-        motivo: `CUIT/CUIL remitente (${movimiento.remitenteCuitCuil}) corresponde al DNI del alumno`,
-      };
-    }
-  }
-
-  // 3. Coincidencia por Cédula / RIF / CUIT / Teléfono Pago Móvil declarado en Pagadores Alternativos
-  if (digitosRemitente.length >= 5) {
-    for (const titular of titulares) {
-      const rawTitular = soloDigitos(titular);
-      const digitosTitular = rawTitular.replace(/^0+/, '');
-      if (!digitosTitular || digitosTitular.length < 5) continue;
-
-      if (digitosTitular === digitosRemitente || rawTitular === rawDigitsRem) {
+    // 1. Coincidencia directa por Cédula / RIF / DNI
+    if (digitosRemSinCero.length >= 5 && digitosDocAlumno.length >= 5) {
+      if (digitosRemSinCero === digitosDocAlumno) {
         return {
           coincide: true,
           puntaje: 100,
-          motivo: `Documento del remitente coincide con pagador alternativo (${titular})`,
+          motivo: `Documento del ordenante (${parte}) coincide con el alumno`,
         };
       }
+    }
 
-      if (rawDigitsRem.length === 11 && digitosTitular.length >= 7 && digitosTitular.length <= 8) {
-        const dniEnCuit = rawDigitsRem.slice(2, 10).replace(/^0+/, '');
-        if (dniEnCuit === digitosTitular) {
+    // 2. Coincidencia por teléfono móvil de Pago Móvil contra teléfono del alumno
+    if (rawDigitsRem.length >= 10 && digitosTelAlumno.length === 10) {
+      if (rawDigitsRem.slice(-10) === digitosTelAlumno) {
+        return {
+          coincide: true,
+          puntaje: 95,
+          motivo: `Teléfono origen de Pago Móvil (${parte}) coincide con el teléfono del alumno`,
+        };
+      }
+    }
+
+    // 3. Coincidencia de DNI argentino (8 dígitos) embebido dentro de CUIT/CUIL (11 dígitos)
+    if (rawDigitsRem.length === 11 && digitosDocAlumno.length >= 7) {
+      const dniEnCuit = rawDigitsRem.slice(2, 10).replace(/^0+/, '');
+      if (dniEnCuit && dniEnCuit === digitosDocAlumno) {
+        return {
+          coincide: true,
+          puntaje: 100,
+          motivo: `CUIT/CUIL remitente (${parte}) corresponde al DNI del alumno`,
+        };
+      }
+    }
+
+    // 4. Coincidencia contra Pagadores Alternativos (Cédula, RIF, CUIT o Teléfono Pago Móvil)
+    if (digitosRemSinCero.length >= 5) {
+      for (const titular of titulares) {
+        const rawTitular = soloDigitos(titular);
+        const digitosTitular = rawTitular.replace(/^0+/, '');
+        if (!digitosTitular || digitosTitular.length < 5) continue;
+
+        if (
+          digitosTitular === digitosRemSinCero ||
+          rawTitular === rawDigitsRem ||
+          (rawDigitsRem.length >= 10 &&
+            rawTitular.length >= 10 &&
+            rawDigitsRem.slice(-10) === rawTitular.slice(-10))
+        ) {
           return {
             coincide: true,
-            puntaje: 95,
-            motivo: `DNI de pagador alternativo (${titular}) coincide con CUIT/CUIL remitente`,
+            puntaje: 100,
+            motivo: `Identificación del remitente (${parte}) coincide con pagador alternativo (${titular})`,
           };
+        }
+
+        if (rawDigitsRem.length === 11 && digitosTitular.length >= 7 && digitosTitular.length <= 8) {
+          const dniEnCuit = rawDigitsRem.slice(2, 10).replace(/^0+/, '');
+          if (dniEnCuit === digitosTitular) {
+            return {
+              coincide: true,
+              puntaje: 95,
+              motivo: `DNI de pagador alternativo (${titular}) coincide con CUIT/CUIL remitente`,
+            };
+          }
         }
       }
     }
   }
 
-  // 4. Coincidencia normalizada / parcial por tokens de nombre contra Alumno y Pagadores Alternativos
+  // 5. Coincidencia normalizada / parcial por tokens de nombre
   const tokensRemitente = tokenizarNombre(movimiento.remitenteNombre);
   const textoRemitenteNorm = tokensRemitente.join(' ');
   if (tokensRemitente.length === 0) {
@@ -791,10 +785,43 @@ function diferenciaMonto(montoA, montoB) {
 }
 
 /**
- * Cruza automáticamente los MovimientoBancario pendientes de un dojo contra ComprobanteAlumno
- * y Cuota abiertas aplicando Regla A (Número de Referencia + Monto) y Regla B (Monto + Identidad)
- * para cualquier país y moneda configurada en el dojo.
+ * Calcula el monto esperado de una cuota en la moneda del movimiento bancario
+ * (soportando equivalencia automática BCV USD->VES y EUR->VES en modalidad Venezuela).
  */
+function obtenerMontoEsperadoEnMonedaMovimiento(cuota, dojo, monedaMovimiento) {
+  const baseCuota = Number(cuota.montoEsperado);
+  const monedaDojo = dojo?.moneda || 'USD';
+  const monMov = monedaMovimiento || monedaDojo;
+
+  if (monMov === monedaDojo) {
+    return {
+      montoEsperadoComparar: baseCuota,
+      tolerancia: ['USD', 'EUR'].includes(monedaDojo) ? 0.5 : 1.0,
+      esConversionBcv: false,
+    };
+  }
+
+  // En Venezuela: cuota fijada en USD BCV o EUR BCV pero pagada por Pago Móvil en Bolívares (VES)
+  if (dojo?.pais === 'VE' && monMov === 'VES') {
+    if (monedaDojo === 'USD' && Number(dojo?.tasaBcv) > 0) {
+      return {
+        montoEsperadoComparar: Math.round(baseCuota * Number(dojo.tasaBcv) * 100) / 100,
+        tolerancia: 2.5,
+        esConversionBcv: true,
+      };
+    }
+    if (monedaDojo === 'EUR' && Number(dojo?.tasaEuro) > 0) {
+      return {
+        montoEsperadoComparar: Math.round(baseCuota * Number(dojo.tasaEuro) * 100) / 100,
+        tolerancia: 2.5,
+        esConversionBcv: true,
+      };
+    }
+  }
+
+  return null;
+}
+
 export async function conciliarPagos(dojoId, opciones = {}) {
   const ahora = opciones.fechaReferencia ? new Date(opciones.fechaReferencia) : new Date();
 
@@ -831,8 +858,6 @@ export async function conciliarPagos(dojoId, opciones = {}) {
   ]);
 
   const monedaDojo = dojo?.moneda || 'USD';
-  const toleranciaReglaA = ['USD', 'EUR'].includes(monedaDojo) ? 0.5 : 1.0;
-
   const cuotasConciliadasIds = new Set();
   const comprobantesUsadosIds = new Set();
   const conciliacionesRealizadas = [];
@@ -841,11 +866,10 @@ export async function conciliarPagos(dojoId, opciones = {}) {
   for (const mov of movimientosPendientes) {
     const idOpMovNorm = normalizarNumeroOperacion(mov.numeroOperacion);
     const esIdAutogenerado = mov.numeroOperacion.startsWith('AUTO-');
-
     let matchSeleccionado = null;
 
     // =========================================================================
-    // REGLA A: Número de Referencia / Operación + Monto (con tolerancia)
+    // REGLA A: Número de Referencia / Operación + Monto (directo o equivalente BCV)
     // =========================================================================
     if (idOpMovNorm && !esIdAutogenerado) {
       for (const comp of comprobantesPendientes) {
@@ -857,13 +881,19 @@ export async function conciliarPagos(dojoId, opciones = {}) {
           continue;
         }
 
+        const conv = obtenerMontoEsperadoEnMonedaMovimiento(comp.cuota, dojo, mov.moneda);
         const diffConComprobante = diferenciaMonto(mov.monto, comp.montoDetectado);
-        const diffConCuota = diferenciaMonto(mov.monto, comp.cuota.montoEsperado);
+        const diffConCuota = conv
+          ? diferenciaMonto(mov.monto, conv.montoEsperadoComparar)
+          : Infinity;
+        const tol = conv?.tolerancia ?? 1.0;
 
-        if (diffConComprobante <= toleranciaReglaA && diffConCuota <= toleranciaReglaA) {
+        if (diffConCuota <= tol || (diffConComprobante <= tol && diffConCuota <= tol)) {
           matchSeleccionado = {
             regla: 'REGLA_A_ID_OPERACION',
-            motivo: `Referencia coincidente (${mov.numeroOperacion}) con diferencia de ${diffConComprobante.toFixed(2)} ${monedaDojo}`,
+            motivo: `Referencia coincidente (${mov.numeroOperacion})${
+              conv?.esConversionBcv ? ' validada a tasa BCV' : ''
+            }`,
             cuota: comp.cuota,
             alumno: comp.alumno,
             comprobante: comp,
@@ -891,7 +921,7 @@ export async function conciliarPagos(dojoId, opciones = {}) {
     }
 
     // =========================================================================
-    // REGLA B: Monto Exacto + Nombre / Documento del Alumno o Pagador Alternativo (72 hs)
+    // REGLA B: Monto Exacto (o equivalente BCV) + Identidad en ventana de 72h
     // =========================================================================
     if (!matchSeleccionado) {
       const candidatosReglaB = [];
@@ -900,19 +930,34 @@ export async function conciliarPagos(dojoId, opciones = {}) {
         if (cuotasConciliadasIds.has(cuota.id)) continue;
         if (!cuota.alumno?.activo) continue;
 
-        if (diferenciaMonto(mov.monto, cuota.montoEsperado) !== 0) {
-          continue;
-        }
+        const conv = obtenerMontoEsperadoEnMonedaMovimiento(cuota, dojo, mov.moneda);
+        if (!conv) continue;
 
-        const evalIdentidad = evaluarCoincidenciaIdentidad(mov, cuota.alumno);
-        if (!evalIdentidad.coincide) {
-          continue;
-        }
+        const diffMonto = diferenciaMonto(mov.monto, conv.montoEsperadoComparar);
+        const cumpleMonto = conv.esConversionBcv ? diffMonto <= conv.tolerancia : diffMonto === 0;
+        if (!cumpleMonto) continue;
 
         const comprobanteAsociado =
           comprobantesPendientes.find(
             (c) => c.cuotaId === cuota.id && !comprobantesUsadosIds.has(c.id)
           ) || null;
+
+        // Enriquecer candidatos de identidad con los datos declarados por el alumno en su comprobante
+        // (teléfono Pago Móvil desde donde pagó, cédula/DNI del pagador y nombre del titular)
+        const titularesEnriquecidos = [
+          ...(Array.isArray(cuota.alumno.titularesAlternativos)
+            ? cuota.alumno.titularesAlternativos
+            : []),
+          ...(comprobanteAsociado?.telefonoPagador ? [comprobanteAsociado.telefonoPagador] : []),
+          ...(comprobanteAsociado?.documentoPagador ? [comprobanteAsociado.documentoPagador] : []),
+          ...(comprobanteAsociado?.remitenteDetectado ? [comprobanteAsociado.remitenteDetectado] : []),
+        ];
+
+        const evalIdentidad = evaluarCoincidenciaIdentidad(mov, {
+          ...cuota.alumno,
+          titularesAlternativos: titularesEnriquecidos,
+        });
+        if (!evalIdentidad.coincide) continue;
 
         const tsAcreditacion = new Date(mov.fechaAcreditacion).getTime();
         let dentroDe72Horas = false;
@@ -938,6 +983,7 @@ export async function conciliarPagos(dojoId, opciones = {}) {
         candidatosReglaB.push({
           puntajeTotal,
           motivo: evalIdentidad.motivo,
+          esConversionBcv: conv.esConversionBcv,
           cuota,
           alumno: cuota.alumno,
           comprobante: comprobanteAsociado,
@@ -946,7 +992,6 @@ export async function conciliarPagos(dojoId, opciones = {}) {
 
       if (candidatosReglaB.length > 0) {
         candidatosReglaB.sort((a, b) => b.puntajeTotal - a.puntajeTotal);
-
         const mejor = candidatosReglaB[0];
         const segundo = candidatosReglaB[1];
 
@@ -958,7 +1003,9 @@ export async function conciliarPagos(dojoId, opciones = {}) {
         if (!esAmbiguo) {
           matchSeleccionado = {
             regla: 'REGLA_B_MONTO_IDENTIDAD_72H',
-            motivo: `${mejor.motivo} + monto exacto (${Number(mov.monto).toFixed(2)} ${monedaDojo}) dentro de 72h`,
+            motivo: `${mejor.motivo} + monto ${
+              mejor.esConversionBcv ? 'equivalente BCV ' : ''
+            }(${Number(mov.monto).toFixed(2)} ${mov.moneda || monedaDojo})`,
             cuota: mejor.cuota,
             alumno: mejor.alumno,
             comprobante: mejor.comprobante,
@@ -967,9 +1014,6 @@ export async function conciliarPagos(dojoId, opciones = {}) {
       }
     }
 
-    // =========================================================================
-    // PERSISTIR CONCILIACIÓN EN TRANSACCIÓN ATÓMICA
-    // =========================================================================
     if (matchSeleccionado) {
       const { cuota, alumno, comprobante, regla, motivo } = matchSeleccionado;
 
@@ -993,27 +1037,18 @@ export async function conciliarPagos(dojoId, opciones = {}) {
         if (comprobante) {
           await tx.comprobanteAlumno.update({
             where: { id: comprobante.id },
-            data: {
-              estadoValidacion: 'CONCILIADO_AUTO',
-            },
+            data: { estadoValidacion: 'CONCILIADO_AUTO' },
           });
         } else {
           await tx.comprobanteAlumno.updateMany({
-            where: {
-              cuotaId: cuota.id,
-              estadoValidacion: 'PENDIENTE_BANCO',
-            },
-            data: {
-              estadoValidacion: 'CONCILIADO_AUTO',
-            },
+            where: { cuotaId: cuota.id, estadoValidacion: 'PENDIENTE_BANCO' },
+            data: { estadoValidacion: 'CONCILIADO_AUTO' },
           });
         }
       });
 
       cuotasConciliadasIds.add(cuota.id);
-      if (comprobante) {
-        comprobantesUsadosIds.add(comprobante.id);
-      }
+      if (comprobante) comprobantesUsadosIds.add(comprobante.id);
 
       conciliacionesRealizadas.push({
         regla,

@@ -14,14 +14,14 @@ import {
 import { useAuth } from '../context/AuthContext.jsx';
 
 const BANCOS_COMPATIBLES = [
-  'Banesco',
-  'Banco Mercantil',
-  'BDV',
-  'Zelle',
-  'Pago Móvil',
-  'Mercado Pago',
-  'Banco Galicia',
-  'Santander',
+  '🇻🇪 BDV',
+  '🇻🇪 Banesco',
+  '🇻🇪 Banco Mercantil',
+  '🇻🇪 Pago Móvil / BCV',
+  '🇦🇷 Mercado Pago',
+  '🇦🇷 Banco Galicia',
+  '🇦🇷 Banco Santander',
+  '🇦🇷 CBU / Alias ARS',
 ];
 
 const BENEFICIOS = [
@@ -76,7 +76,7 @@ export default function LandingPage() {
             <div>
               <span className="text-base font-extrabold tracking-tight text-white">TatamiPay</span>
               <span className="ml-2 hidden rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400 ring-1 ring-inset ring-slate-700 sm:inline-block">
-                Multi-País · USD / Bs. / ARS
+                🇻🇪 Venezuela · 🇦🇷 Argentina
               </span>
             </div>
           </div>
@@ -88,9 +88,6 @@ export default function LandingPage() {
             <a href="#precios" className="transition hover:text-white">
               Plan comercial
             </a>
-            <Link to="/pagar/mi-dojo" className="transition hover:text-emerald-400">
-              Portal Alumno
-            </Link>
           </nav>
 
           <div className="flex items-center gap-3">
@@ -103,13 +100,21 @@ export default function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
             ) : (
-              <Link
-                to="/login"
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>Iniciar Sesión</span>
-              </Link>
+              <>
+                <Link
+                  to="/registro"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
+                >
+                  <span>Registrar mi Dojo</span>
+                </Link>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-bold text-slate-950 shadow-sm transition hover:bg-emerald-400"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Iniciar Sesión</span>
+                </Link>
+              </>
             )}
           </div>
         </div>
@@ -154,13 +159,13 @@ export default function LandingPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
 
-              <Link
-                to="/pagar/mi-dojo"
+              <a
+                href="#beneficios"
                 className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/80 px-6 py-3.5 text-sm font-bold text-white transition hover:border-slate-500 hover:bg-slate-800"
               >
                 <Smartphone className="h-4 w-4 text-emerald-400" />
-                <span>Ver Portal de Pago Alumno</span>
-              </Link>
+                <span>Ver Cómo Funciona</span>
+              </a>
             </div>
 
             {/* Tira de Bancos Argentinos */}
@@ -332,12 +337,6 @@ export default function LandingPage() {
                     <span>Acceder al Panel</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link
-                    to="/pagar/mi-dojo"
-                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-5 py-3 text-xs font-bold text-slate-200 transition hover:bg-slate-800"
-                  >
-                    <span>Probar Portal del Alumno</span>
-                  </Link>
                 </div>
               </div>
             </div>
@@ -354,10 +353,7 @@ export default function LandingPage() {
           </div>
           <div className="flex items-center gap-5">
             <Link to="/login" className="font-semibold text-slate-700 hover:text-emerald-600">
-              Acceso Clientes
-            </Link>
-            <Link to="/pagar/mi-dojo" className="font-semibold text-slate-700 hover:text-emerald-600">
-              Portal Alumno
+              Acceso Clientes y SuperAdmin
             </Link>
           </div>
         </div>

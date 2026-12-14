@@ -84,11 +84,18 @@ export function resolverArchivoUrl(archivoUrl) {
 }
 
 export const api = {
-  // Autenticación JWT
+  // Autenticación JWT y Auto-registro de Dojo
   login(email, password) {
     return request('/api/auth/login', {
       method: 'POST',
       body: { email, password },
+    });
+  },
+
+  registrarDojo(payload) {
+    return request('/api/auth/register-dojo', {
+      method: 'POST',
+      body: payload,
     });
   },
 
@@ -135,6 +142,19 @@ export const api = {
     return request(`/api/dojos/${slugDojo}/config`, {
       method: 'PATCH',
       body: payload,
+    });
+  },
+
+  probarConexionImap(slugDojo, payload) {
+    return request(`/api/dojos/${slugDojo}/probar-imap`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  sincronizarCuotas(slugDojo) {
+    return request(`/api/dojos/${slugDojo}/sincronizar-cuotas`, {
+      method: 'POST',
     });
   },
 

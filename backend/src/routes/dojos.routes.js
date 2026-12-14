@@ -11,7 +11,9 @@ import {
   ejecutarConciliacionManual,
   listarMovimientosYAlertas,
   obtenerDashboardDojo,
+  probarConexionImapDojo,
   registrarPagoManualEfectivo,
+  sincronizarCuotasDojo,
 } from '../controllers/dojos.controller.js';
 import { requireAuth, requireDojoAccess } from '../middlewares/auth.middleware.js';
 import { resolveDojoBySlug } from '../middlewares/dojo.middleware.js';
@@ -26,6 +28,12 @@ router.get('/:slugDojo/dashboard', obtenerDashboardDojo);
 
 // Configuración comercial y bancaria del Dojo
 router.patch('/:slugDojo/config', actualizarConfiguracionDojo);
+
+// Probar conexión IMAP propia del Dojo (gratis con App Password)
+router.post('/:slugDojo/probar-imap', probarConexionImapDojo);
+
+// Generar cuotas faltantes del mes y actualizar vencidas (insolventes)
+router.post('/:slugDojo/sincronizar-cuotas', sincronizarCuotasDojo);
 
 // Ingresos bancarios y alertas de discrepancias
 router.get('/:slugDojo/movimientos', listarMovimientosYAlertas);

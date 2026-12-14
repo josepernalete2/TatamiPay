@@ -32,7 +32,9 @@ export default function LoginPage() {
     const destino =
       usuario.rol === 'SUPERADMIN'
         ? '/superadmin'
-        : `/admin/${usuario.dojo?.slug || 'mi-dojo'}`;
+        : usuario.dojo?.slug
+          ? `/admin/${usuario.dojo.slug}`
+          : '/';
     return <Navigate to={destino} replace />;
   }
 
@@ -48,15 +50,15 @@ export default function LoginPage() {
         title: `Sesión iniciada: ${user.nombre}`,
         description:
           user.rol === 'SUPERADMIN'
-            ? 'Accediendo a la consola central de administración SaaS.'
-            : `Accediendo al panel financiero de ${user.dojo?.nombre}.`,
+            ? 'Accediendo a la consola central SuperAdmin para gestionar dojos.'
+            : `Accediendo al panel de ${user.dojo?.nombre}.`,
         duration: 3500,
       });
 
       if (user.rol === 'SUPERADMIN') {
         navigate('/superadmin', { replace: true });
-      } else {
-        navigate(`/admin/${user.dojo?.slug || 'mi-dojo'}`, { replace: true });
+      } else if (user.dojo?.slug) {
+        navigate(`/admin/${user.dojo.slug}`, { replace: true });
       }
     } catch (err) {
       setErrorMsg(err.message || 'No pudimos validar tus credenciales.');
@@ -65,9 +67,9 @@ export default function LoginPage() {
     }
   };
 
-  const completarCredencialesDemo = (correoDemo, claveDemo) => {
-    setEmail(correoDemo);
-    setPassword(claveDemo);
+  const completarCredencialesSuperAdmin = () => {
+    setEmail('admin@tatamipay.com');
+    setPassword('Admin123!');
     setErrorMsg('');
   };
 
@@ -83,7 +85,6 @@ export default function LoginPage() {
         </Link>
 
         <div className="overflow-hidden rounded-3xl border border-slate-800 bg-white shadow-2xl">
-          {/* Cabecera */}
           <div className="border-b border-slate-100 bg-slate-50/80 px-8 py-6">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F172A] text-sm font-black text-emerald-400 shadow-sm">
@@ -94,7 +95,7 @@ export default function LoginPage() {
                   Ingresar a TatamiPay
                 </h1>
                 <p className="text-xs text-slate-500">
-                  Panel de gestión financiera y conciliación para academias
+                  Gestión y conciliación bancaria (Venezuela 🇻🇪 · Argentina 🇦🇷)
                 </p>
               </div>
             </div>
@@ -120,7 +121,7 @@ export default function LoginPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu-dojo@academia.com.ar"
+                  placeholder="usuario@tatamipay.com"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -166,9 +167,16 @@ export default function LoginPage() {
                 <span>Iniciar Sesión</span>
               )}
             </button>
+
+            <p className="pt-1 text-center text-xs text-slate-500">
+              ¿Querés registrar tu propio dojo?{' '}
+              <Link to="/registro" className="font-bold text-emerald-700 hover:underline">
+                Creá tu cuenta gratis
+              </Link>
+            </p>
           </form>
 
-          {/* Bloque discreto colapsable: Accesos rápidos de demostración */}
+          {/* Acceso rápido exclusivo de SuperAdmin */}
           <div className="border-t border-slate-100 bg-slate-50/70 px-8 py-4">
             <button
               type="button"
@@ -190,38 +198,26 @@ export default function LoginPage() {
               <div className="mt-3 space-y-2 animate-fade-in">
                 <button
                   type="button"
-                  onClick={() => completarCredencialesDemo('dojo@tatamipay.com', 'Dojo123!')}
+                  onClick={completarCredencialesSuperAdmin}
                   className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-emerald-500 hover:bg-emerald-50/40"
                 >
                   <div>
-                    <p className="font-bold text-slate-900">Admin del Dojo (Mi Dojo Prueba)</p>
+                    <p className="flex items-center gap-1 font-bold text-slate-900">
+                      <Shield className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>SuperAdmin (Administrador de la Plataforma)</span>
+                    </p>
                     <p className="font-mono text-[11px] text-slate-500">
-                      dojo@tatamipay.com · Dojo123!
+                      admin@tatamipay.com · Admin123!
                     </p>
                   </div>
                   <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                     Completar
                   </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => completarCredencialesDemo('admin@tatamipay.com', 'Admin123!')}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-slate-400 hover:bg-slate-50"
-                >
-                  <div>
-                    <p className="flex items-center gap-1 font-bold text-slate-900">
-                      <Shield className="h-3.5 w-3.5 text-slate-700" />
-                      <span>SuperAdmin (Dueño del SaaS)</span>
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-500">
-                      admin@tatamipay.com · Admin123!
-                    </p>
-                  </div>
-                  <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-800">
-                    Completar
-                  </span>
-                </button>
+                <p className="px-1 text-[11px] leading-relaxed text-slate-500">
+                  Ingresá como SuperAdmin para crear desde cero los dojos (en modalidad Venezuela o
+                  Argentina) y generar los usuarios de sus dueños.
+                </p>
               </div>
             )}
           </div>
