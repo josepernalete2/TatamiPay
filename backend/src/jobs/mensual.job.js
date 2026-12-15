@@ -1,6 +1,8 @@
 import prisma from '../lib/prisma.js';
 
 const INTERVALO_CRON_MS = 6 * 60 * 60 * 1000; // Cada 6 horas (100% gratis, sin servicios externos)
+const INTERVALO_VERIFICACION_MS = 10 * 60 * 1000; // Cada 10 minutos (timeout de pagos EN_VERIFICACION)
+const TIMEOUT_VERIFICACION_MINUTOS = 30;
 
 /**
  * 1. Genera automáticamente las cuotas del mes en curso para todos los alumnos activos
@@ -100,7 +102,63 @@ export async function sincronizarCuotasMensuales(dojoIdFiltro) {
 }
 
 /**
- * Inicia el cron automático interno de cuotas mensuales e insolvencia.
+ * Busca pagos en estado `EN_VERIFICACION` con más de 30 minutos de antigüedad sin match bancario
+ * y los pasa automáticamente a `ALERTA_NO_ENCONTRADO` tanto en `ComprobanteAlumno` como en `Cuota`.
+ */
+export async function marcarPagosNoEncontradosPorTimeout({
+  db = prisma,
+  ahora = new Date(),
+  timeoutMinutos = TIMEOUT_VERIFICACION_MINUTOS,
+} = {}) {
+  const fechaCorte = new Date(ahora.getTime() - timeoutMinutos * 60 * 1000);
+
+  const comprobantesVencidos = await db.comprobanteAlumno.findMany({
+    where: {
+      estadoVerificacion: 'EN_VERIFICACION',
+      createdAt: { lte: fechaCorte },
+    },
+    include: {
+      cuota: {
+        select: { id: true, estado: true },
+      },
+    },
+  });
+
+  const candidatos = comprobantesVencidos.filter((c) => c.cuota?.estado !== 'PAGADA');
+  let pagosMarcadosAlerta = 0;
+
+  for (const comp of candidatos) {
+    await db.$transaction(async (tx) => {
+      await tx.comprobanteAlumno.update({
+        where: { id: comp.id },
+        data: {
+          estadoVerificacion: 'ALERTA_NO_ENCONTRADO',
+        },
+      });
+
+      if (comp.cuotaId) {
+        await tx.cuota.update({
+          where: { id: comp.cuotaId },
+          data: {
+            estadoVerificacion: 'ALERTA_NO_ENCONTRADO',
+          },
+        });
+      }
+    });
+    pagosMarcadosAlerta += 1;
+  }
+
+  return {
+    fechaEjecucion: ahora.toISOString(),
+    fechaCorte: fechaCorte.toISOString(),
+    pagosEvaluados: comprobantesVencidos.length,
+    pagosMarcadosAlerta,
+  };
+}
+
+/**
+ * Inicia el cron automático interno de cuotas mensuales e insolvencia,
+ * más el cron ligero cada 10 minutos para timeout de pagos en verificación.
  */
 export function iniciarCronMensual() {
   const ejecutarSeguro = async () => {
@@ -116,7 +174,26 @@ export function iniciarCronMensual() {
     }
   };
 
-  setTimeout(ejecutarSeguro, 4000);
-  setInterval(ejecutarSeguro, INTERVALO_CRON_MS);
-  console.log('🗓️  [Cron Mensual] Automatización de cuotas e insolvencia activada (cada 6 horas).');
+  const ejecutarTimeoutVerificacion = async () => {
+    try {
+      const res = await marcarPagosNoEncontradosPorTimeout();
+      if (res.pagosMarcadosAlerta > 0) {
+        console.log(
+          `⏱️  [Cron Verificación] ${res.pagosMarcadosAlerta} pago(s) pasaron a ALERTA_NO_ENCONTRADO (>30 min sin ingreso bancario).`
+        );
+      }
+    } catch (err) {
+      console.error('⚠️  [Cron Verificación] Error en timeout de pagos:', err.message);
+    }
+  };
+
+  setTimeout(ejecutarSeguro, 4000).unref();
+  setInterval(ejecutarSeguro, INTERVALO_CRON_MS).unref();
+
+  setTimeout(ejecutarTimeoutVerificacion, 15000).unref();
+  setInterval(ejecutarTimeoutVerificacion, INTERVALO_VERIFICACION_MS).unref();
+
+  console.log(
+    '🗓️  [Cron Mensual] Cuotas (cada 6h) y timeout anti-fraude de pagos (cada 10 min) activados.'
+  );
 }

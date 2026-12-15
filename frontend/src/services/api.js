@@ -138,9 +138,31 @@ export const api = {
     return request(`/api/dojos/${slugDojo}/dashboard${suffix}`);
   },
 
+  obtenerDashboardResumen(slugDojo = 'tauro', params = {}) {
+    const qs = new URLSearchParams();
+    if (params.mes) qs.set('mes', params.mes);
+    if (params.anio) qs.set('anio', params.anio);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request(`/api/dojos/${slugDojo}/dashboard/resumen${suffix}`);
+  },
+
+  rechazarPago(slugDojo, pagoId, motivoRechazo = '') {
+    return request(`/api/dojos/${slugDojo}/pagos/${pagoId}/rechazar`, {
+      method: 'POST',
+      body: { motivoRechazo },
+    });
+  },
+
   actualizarConfiguracionDojo(slugDojo, payload) {
     return request(`/api/dojos/${slugDojo}/config`, {
       method: 'PATCH',
+      body: payload,
+    });
+  },
+
+  probarConexionConfiguracion(slugDojo, payload = {}) {
+    return request(`/api/dojos/${slugDojo}/configuracion/probar-conexion`, {
+      method: 'POST',
       body: payload,
     });
   },
@@ -224,6 +246,10 @@ export const api = {
       method: 'POST',
       body: payloadOrFormData,
     });
+  },
+
+  obtenerEstadoPagoPublico(pagoId) {
+    return request(`/api/public/pagos/${encodeURIComponent(pagoId)}/estado`);
   },
 };
 

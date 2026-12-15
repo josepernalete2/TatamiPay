@@ -1,8 +1,6 @@
 import prisma from '../lib/prisma.js';
-import {
-  conciliarPagos,
-  parsearNotificacionBancariaUniversal,
-} from '../services/conciliacion.service.js';
+import { conciliarPagos } from '../services/conciliacion.service.js';
+import { parsearCorreoBancario } from '../services/parsers/index.js';
 
 /**
  * POST /api/webhooks/email-banco/:slugDojo
@@ -52,7 +50,7 @@ export async function recibirEmailBancoWebhook(req, res, next) {
       });
     }
 
-    const parsed = parsearNotificacionBancariaUniversal(textoCorreo, {
+    const parsed = parsearCorreoBancario(textoCorreo, {
       pais: dojo.pais,
       moneda: dojo.moneda,
       asunto,
@@ -71,7 +69,9 @@ export async function recibirEmailBancoWebhook(req, res, next) {
 
     // Permitir overrides opcionales si el integrador ya envía algún metadato pre-procesado
     const numeroOperacionFinal =
-      (typeof req.body === 'object' && req.body?.numeroOperacion) || parsed.numeroOperacion;
+      (typeof req.body === 'object' && req.body?.numeroOperacion) ||
+      parsed.referencia ||
+      parsed.numeroOperacion;
     const bancoOrigenFinal =
       (typeof req.body === 'object' && req.body?.bancoOrigen) || parsed.bancoOrigen;
 

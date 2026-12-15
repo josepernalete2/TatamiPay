@@ -1,97 +1,48 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   AlertTriangle,
-  Banknote,
-  Check,
   CheckCircle2,
-  Clock,
-  Copy,
   Download,
-  Eye,
   Loader2,
   MessageCircle,
   RefreshCw,
-  Search,
+  Settings,
   UserPlus,
-  Users,
 } from 'lucide-react';
 import api from '../services/api.js';
 import { useToast } from '../context/ToastContext.jsx';
-import {
-  formatCurrency,
-  formatearDocumento,
-  formatearFechaAR,
-  formatearPeriodo,
-  obtenerPresetPais,
-} from '../utils/formatters.js';
-import {
-  construirRecordatorioWhatsApp,
-  descargarReporteCuotasCSV,
-} from '../utils/exportCsv.js';
-import { calcularEquivalenciaBolivares } from '../utils/regionalConfig.js';
+import { formatCurrency, formatearPeriodo } from '../utils/formatters.js';
+import { descargarReporteCuotasCSV } from '../utils/exportCsv.js';
 import DojoLayout from '../layouts/DojoLayout.jsx';
+import AlertasPagoTab from '../components/admin/dashboard/AlertasPagoTab.jsx';
+import PorCobrarTab from '../components/admin/dashboard/PorCobrarTab.jsx';
+import PagosConfirmadosTab from '../components/admin/dashboard/PagosConfirmadosTab.jsx';
 import SimularCorreoModal from '../components/admin/SimularCorreoModal.jsx';
-import DetalleCuotaModal from '../components/admin/DetalleCuotaModal.jsx';
 import AlumnoFormModal from '../components/admin/AlumnoFormModal.jsx';
 import MovimientosTab from '../components/admin/MovimientosTab.jsx';
 import AlumnosCrudTab from '../components/admin/AlumnosCrudTab.jsx';
 import ConfiguracionDojoTab from '../components/admin/ConfiguracionDojoTab.jsx';
-
-function obtenerBadgeSolvencia(estado) {
-  switch (estado) {
-    case 'PAGADA':
-      return {
-        label: 'Solvente',
-        dot: 'bg-emerald-500',
-        classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      };
-    case 'VENCIDA':
-      return {
-        label: 'Insolvente',
-        dot: 'bg-rose-500',
-        classes: 'bg-rose-50 text-rose-700 border-rose-200',
-      };
-    case 'EN_REVISION':
-      return {
-        label: 'Por verificar',
-        dot: 'bg-amber-500',
-        classes: 'bg-amber-50 text-amber-800 border-amber-200',
-      };
-    case 'PENDIENTE':
-      return {
-        label: 'Pendiente',
-        dot: 'bg-slate-400',
-        classes: 'bg-slate-100 text-slate-700 border-slate-200',
-      };
-    default:
-      return {
-        label: 'Sin cuota',
-        dot: 'bg-slate-300',
-        classes: 'bg-slate-50 text-slate-500 border-slate-200',
-      };
-  }
-}
 
 export default function AdminDojoPage() {
   const { slugDojo = 'mi-dojo' } = useParams();
   const { showToast } = useToast();
 
   const [seccionActiva, setSeccionActiva] = useState('SOLVENCIA');
-  const [ajustesSubTab, setAjustesSubTab] = useState('COBRO');
+  const [pestanaAccion, setPestanaAccion] = useState('POR_COBRAR');
+  const [pasoWizardInicial, setPasoWizardInicial] = useState(1);
+
   const [dashboard, setDashboard] = useState(null);
+  const [resumenAccion, setResumenAccion] = useState(null);
   const [datosMovimientos, setDatosMovimientos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState(null);
 
-  const [filtroEstado, setFiltroEstado] = useState('TODOS');
-  const [busqueda, setBusqueda] = useState('');
-
   const [modalSimuladorAbierto, setModalSimuladorAbierto] = useState(false);
-  const [alumnoDetalleSeleccionado, setAlumnoDetalleSeleccionado] = useState(null);
   const [modalAlumnoAbierto, setModalAlumnoAbierto] = useState(false);
   const [alumnoEnEdicion, setAlumnoEnEdicion] = useState(null);
-  const [procesandoAccionId, setProcesandoAccionId] = useState(null);
+  const [procesandoId, setProcesandoId] = useState(null);
+  const [rechazandoId, setRechazandoId] = useState(null);
   const [conciliandoManual, setConciliandoManual] = useState(false);
   const [sincronizandoCuotas, setSincronizandoCuotas] = useState(false);
 
@@ -100,12 +51,19 @@ export default function AdminDojoPage() {
       if (!silencioso) setCargando(true);
       setErrorCarga(null);
       try {
-        const [dashRes, movRes] = await Promise.all([
+        const [dashRes, resumenRes, movRes] = await Promise.all([
           api.obtenerDashboard(slugDojo),
+          api.obtenerDashboardResumen(slugDojo),
           api.obtenerMovimientos(slugDojo),
         ]);
         setDashboard(dashRes);
+        setResumenAccion(resumenRes);
         setDatosMovimientos(movRes);
+
+        // Si hay alertas nuevas al cargar por primera vez, mostrar la pestaña de alertas
+        if (!silencioso && (resumenRes?.alertas?.length || 0) > 0) {
+          setPestanaAccion('ALERTAS');
+        }
       } catch (err) {
         setErrorCarga(err.message);
       } finally {
@@ -123,25 +81,11 @@ export default function AdminDojoPage() {
   const resumen = dashboard?.resumen;
   const periodo = dashboard?.periodo;
   const estadoAutomatizacion = dashboard?.estadoAutomatizacion;
-
-  const moneda = dojo?.moneda || 'USD';
-  const pais = dojo?.pais || 'VE';
-  const preset = obtenerPresetPais(pais);
-  const docLabel = dojo?.identificadorFiscalLabel || preset.identificadorFiscalLabel;
-  const fmtMonto = (val) => formatCurrency(val, moneda, pais);
-
   const buzonActivo = Boolean(estadoAutomatizacion?.buzonActivo);
-  const tieneDatosCobro = Boolean(
-    (dojo?.aliasCbu && dojo.aliasCbu.trim().length >= 3) ||
-      (dojo?.datosPagoMovil && dojo.datosPagoMovil.trim().length >= 5)
-  );
-  const tieneWhatsapp = String(dojo?.telefonoWhatsapp || '').replace(/\D/g, '').length >= 8;
-  const faltanPasosIniciales = !tieneDatosCobro || !buzonActivo || !tieneWhatsapp;
 
-  const irAAjustes = (subTab = 'COBRO') => {
-    setAjustesSubTab(subTab);
-    setSeccionActiva('AJUSTES');
-  };
+  const alertas = resumenAccion?.alertas || [];
+  const porCobrar = resumenAccion?.porCobrar || [];
+  const confirmados = resumenAccion?.confirmados || [];
 
   const copiarLinkPago = async () => {
     const urlPortal = `${window.location.origin}/pagar/${slugDojo}`;
@@ -150,7 +94,7 @@ export default function AdminDojoPage() {
       showToast({
         type: 'success',
         title: 'Link de pago copiado',
-        message: 'Pegalo en WhatsApp para que tus alumnos suban su pago.',
+        message: 'Compartilo por WhatsApp con tus alumnos.',
       });
     } catch {
       showToast({ type: 'error', title: 'No se pudo copiar el enlace' });
@@ -161,41 +105,50 @@ export default function AdminDojoPage() {
     setSincronizandoCuotas(true);
     try {
       const res = await api.sincronizarCuotas(slugDojo);
-      showToast({
-        type: 'success',
-        title: 'Solvencia actualizada',
-        message: res.mensaje,
-      });
+      showToast({ type: 'success', title: 'Mes actualizado', message: res.mensaje });
       await cargarTodo({ silencioso: true });
     } catch (err) {
-      showToast({ type: 'error', title: 'Error al actualizar cuotas', message: err.message });
+      showToast({ type: 'error', title: 'Error al actualizar', message: err.message });
     } finally {
       setSincronizandoCuotas(false);
     }
   };
 
-  const handleRegistrarPagoManual = async (alumno) => {
-    setProcesandoAccionId(alumno.id);
+  const handleRegistrarEfectivo = async (item) => {
+    setProcesandoId(item.alumnoId);
     try {
-      const res = await api.registrarPagoManual(slugDojo, alumno.id, {
-        cuotaId: alumno.cuotaActual?.id,
-        medioPago: `Efectivo en Tatami (${moneda})`,
+      const res = await api.registrarPagoManual(slugDojo, item.alumnoId, {
+        cuotaId: item.cuotaId,
+        medioPago: `Efectivo en Tatami (${dojo?.moneda || 'USD'})`,
       });
-      showToast({
-        type: 'success',
-        title: '¡Alumno marcado Solvente!',
-        message: res.mensaje,
-      });
-      setAlumnoDetalleSeleccionado(null);
+      showToast({ type: 'success', title: '¡Pago confirmado!', message: res.mensaje });
       await cargarTodo({ silencioso: true });
     } catch (err) {
-      showToast({
-        type: 'error',
-        title: 'No se pudo registrar el pago',
-        message: err.message,
-      });
+      showToast({ type: 'error', title: 'No se pudo registrar el pago', message: err.message });
     } finally {
-      setProcesandoAccionId(null);
+      setProcesandoId(null);
+    }
+  };
+
+  const handleRechazarYAvisar = async (item) => {
+    const pagoId = item.comprobanteId || item.cuotaId;
+    if (!pagoId) return;
+    setRechazandoId(pagoId);
+    try {
+      const res = await api.rechazarPago(
+        slugDojo,
+        pagoId,
+        item.motivoRechazo || 'El pago reportado no coincide con el banco.'
+      );
+      showToast({ type: 'info', title: 'Pago rechazado', message: res.mensaje });
+      if (res.whatsappAvisoErrorUrl) {
+        window.open(res.whatsappAvisoErrorUrl, '_blank', 'noopener,noreferrer');
+      }
+      await cargarTodo({ silencioso: true });
+    } catch (err) {
+      showToast({ type: 'error', title: 'Error al rechazar el pago', message: err.message });
+    } finally {
+      setRechazandoId(null);
     }
   };
 
@@ -206,35 +159,21 @@ export default function AdminDojoPage() {
       const total = res.resultado?.totalConciliados || 0;
       showToast({
         type: total > 0 ? 'success' : 'info',
-        title:
-          total > 0
-            ? `¡${total} pago${total > 1 ? 's' : ''} conciliado${total > 1 ? 's' : ''}!`
-            : 'Sin nuevos pagos para emparejar',
-        message:
-          total > 0
-            ? 'Los alumnos coincidentes ya figuran como Solventes.'
-            : 'No se encontraron transferencias pendientes que coincidan todavía.',
+        title: total > 0 ? `¡${total} pago(s) confirmados!` : 'Sin nuevos pagos para cruzar',
       });
       await cargarTodo({ silencioso: true });
     } catch (err) {
-      showToast({ type: 'error', title: 'Error al conciliar', message: err.message });
+      showToast({ type: 'error', title: 'Error al verificar pagos', message: err.message });
     } finally {
       setConciliandoManual(false);
     }
   };
 
   const handleEliminarAlumno = async (alumno) => {
-    const confirmado = window.confirm(
-      `¿Dar de baja a ${alumno.nombreCompleto}? Dejará de aparecer en la lista activa.`
-    );
-    if (!confirmado) return;
+    if (!window.confirm(`¿Dar de baja a ${alumno.nombreCompleto}?`)) return;
     try {
       await api.darDeBajaAlumno(slugDojo, alumno.id);
-      showToast({
-        type: 'info',
-        title: 'Alumno dado de baja',
-        message: `${alumno.nombreCompleto} fue desactivado.`,
-      });
+      showToast({ type: 'info', title: 'Alumno dado de baja' });
       await cargarTodo({ silencioso: true });
     } catch (err) {
       showToast({ type: 'error', title: 'Error al dar de baja', message: err.message });
@@ -248,83 +187,8 @@ export default function AdminDojoPage() {
       periodo: dashboard.periodo,
       alumnos: dashboard.alumnos,
     });
-    showToast({
-      type: 'success',
-      title: 'Excel (CSV) descargado',
-      message: 'Listo para abrir en Microsoft Excel o Google Sheets.',
-    });
+    showToast({ type: 'success', title: 'Excel (CSV) descargado' });
   };
-
-  const handleCopiarRecordatorio = async (alumno) => {
-    const mensaje = construirRecordatorioWhatsApp({
-      alumno,
-      dojo: dashboard?.dojo,
-      periodo: dashboard?.periodo,
-    });
-    try {
-      await navigator.clipboard.writeText(mensaje);
-      showToast({
-        type: 'success',
-        title: 'Mensaje copiado',
-        message: `Recordatorio para ${alumno.nombreCompleto} listo para pegar en WhatsApp.`,
-      });
-    } catch {
-      showToast({ type: 'error', title: 'No se pudo copiar el mensaje' });
-    }
-  };
-
-  const handleAbrirWhatsApp = (alumno) => {
-    const mensaje = construirRecordatorioWhatsApp({
-      alumno,
-      dojo: dashboard?.dojo,
-      periodo: dashboard?.periodo,
-    });
-    const telLimpio = String(alumno?.telefono || '').replace(/\D/g, '');
-    if (telLimpio.length < 8) {
-      handleCopiarRecordatorio(alumno);
-      return;
-    }
-    window.open(
-      `https://wa.me/${telLimpio}?text=${encodeURIComponent(mensaje)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
-  };
-
-  const alumnosFiltrados = useMemo(() => {
-    const lista = dashboard?.alumnos || [];
-    const term = busqueda.trim().toLowerCase();
-
-    return lista.filter((al) => {
-      const estado = al.cuotaActual?.estado || 'PENDIENTE';
-      if (filtroEstado === 'SOLVENTE' && estado !== 'PAGADA') return false;
-      if (filtroEstado === 'INSOLVENTE' && !['VENCIDA', 'PENDIENTE'].includes(estado)) return false;
-      if (filtroEstado === 'REVISION' && estado !== 'EN_REVISION') return false;
-
-      if (!term) return true;
-      const enNombre = al.nombreCompleto.toLowerCase().includes(term);
-      const enDoc = String(al.dni || '').toLowerCase().includes(term);
-      const enTitulares = (al.titularesAlternativos || []).some((t) =>
-        t.toLowerCase().includes(term)
-      );
-      return enNombre || enDoc || enTitulares;
-    });
-  }, [dashboard, filtroEstado, busqueda]);
-
-  const totalInsolventes =
-    (resumen?.cantidadAlumnosVencidos || 0) + (resumen?.cantidadAlumnosPendientes || 0);
-  const totalPorVerificar = resumen?.cantidadAlumnosEnRevision || 0;
-  const porcentajeCobranza = Math.min(100, Math.max(0, resumen?.porcentajeCobranza || 0));
-
-  const equivRecaudadoBs =
-    pais === 'VE'
-      ? calcularEquivalenciaBolivares(
-          resumen?.totalRecaudado,
-          moneda,
-          dojo?.tasaBcv,
-          dojo?.tasaEuro
-        )
-      : null;
 
   if (cargando) {
     return (
@@ -347,7 +211,7 @@ export default function AdminDojoPage() {
           <button
             type="button"
             onClick={() => cargarTodo()}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            className="mt-4 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
           >
             Reintentar
           </button>
@@ -363,23 +227,27 @@ export default function AdminDojoPage() {
       seccionActiva={seccionActiva}
       onCambiarSeccion={setSeccionActiva}
       buzonActivo={buzonActivo}
-      badgeInsolventes={resumen?.cantidadAlumnosVencidos || 0}
+      badgeInsolventes={alertas.length + porCobrar.filter((p) => p.esVencido).length}
       badgeBancoSinConciliar={datosMovimientos?.resumenMovimientos?.sinConciliar || 0}
       onCopiarLinkPago={copiarLinkPago}
     >
-      {/* =====================================================================
-          SECCIÓN 1: SOLVENCIA (VISTA PRINCIPAL MINIMALISTA)
-          ===================================================================== */}
+      {/* SECCIÓN 1: PANEL PRINCIPAL DE SOLVENCIA (3 PESTAÑAS ORIENTADAS A ACCIÓN) */}
       {seccionActiva === 'SOLVENCIA' && (
         <div className="space-y-6">
-          {/* Encabezado limpio */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
               <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-                Solvencia · {formatearPeriodo(periodo?.mes, periodo?.anio)}
+                {formatearPeriodo(periodo?.mes, periodo?.anio)}
               </h1>
               <p className="mt-0.5 text-sm text-slate-500">
-                Control automático de quién está al día y a quién cobrarle por WhatsApp.
+                Cobrado:{' '}
+                <strong className="text-emerald-700">
+                  {formatCurrency(resumen?.totalRecaudado || 0, dojo?.moneda, dojo?.pais)}
+                </strong>{' '}
+                · Por cobrar:{' '}
+                <strong className="text-rose-600">
+                  {formatCurrency(resumen?.totalPendiente || 0, dojo?.moneda, dojo?.pais)}
+                </strong>
               </p>
             </div>
 
@@ -388,19 +256,16 @@ export default function AdminDojoPage() {
                 type="button"
                 onClick={handleSincronizarCuotas}
                 disabled={sincronizandoCuotas}
-                title="Generar cuotas faltantes del mes y marcar vencidas las atrasadas"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${sincronizandoCuotas ? 'animate-spin' : ''}`}
-                />
+                <RefreshCw className={`h-3.5 w-3.5 ${sincronizandoCuotas ? 'animate-spin' : ''}`} />
                 Actualizar mes
               </button>
               <button
                 type="button"
                 onClick={handleExportarExcel}
                 disabled={!dashboard?.alumnos?.length}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
               >
                 <Download className="h-3.5 w-3.5" />
                 Excel
@@ -411,7 +276,7 @@ export default function AdminDojoPage() {
                   setAlumnoEnEdicion(null);
                   setModalAlumnoAbierto(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 shadow-sm transition"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 shadow-sm"
               >
                 <UserPlus className="h-3.5 w-3.5 text-emerald-400" />
                 Nuevo Alumno
@@ -419,373 +284,152 @@ export default function AdminDojoPage() {
             </div>
           </div>
 
-          {/* Checklist inicial de 3 pasos (desaparece automáticamente al completarse) */}
-          {faltanPasosIniciales && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <p className="text-sm font-bold text-slate-900">
-                  ⚡ Completá estos 3 pasos gratuitos para activar la automatización
+          {/* Aviso amigable si aún no completó la configuración guiada */}
+          {!dojo?.onboardingCompletado && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-amber-950">
+                  ⚡ Terminá de configurar tu dojo en 2 minutos
                 </p>
-                <span className="text-xs font-semibold text-slate-500">
-                  {[tieneDatosCobro, buzonActivo, tieneWhatsapp].filter(Boolean).length}/3 listos
-                </span>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  Completá tus datos de cobro, tu WhatsApp y tu correo de avisos para confirmar
+                  pagos automáticamente.
+                </p>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => irAAjustes('COBRO')}
-                  className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition ${
-                    tieneDatosCobro
-                      ? 'border-emerald-200 bg-emerald-50/50 text-emerald-800'
-                      : 'border-slate-200 bg-slate-50 hover:border-slate-300 text-slate-800'
-                  }`}
-                >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      tieneDatosCobro
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-slate-900 text-white'
-                    }`}
-                  >
-                    {tieneDatosCobro ? <Check className="h-3.5 w-3.5" /> : '1'}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Datos de cobro</p>
-                    <p className="text-[11px] opacity-75 truncate">
-                      {tieneDatosCobro
-                        ? 'Configurado'
-                        : pais === 'VE'
-                          ? 'Cargar Pago Móvil'
-                          : 'Cargar Alias / CBU'}
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => irAAjustes('CORREO')}
-                  className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition ${
-                    buzonActivo
-                      ? 'border-emerald-200 bg-emerald-50/50 text-emerald-800'
-                      : 'border-amber-200 bg-amber-50/60 hover:border-amber-300 text-amber-900'
-                  }`}
-                >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      buzonActivo ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'
-                    }`}
-                  >
-                    {buzonActivo ? <Check className="h-3.5 w-3.5" /> : '2'}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Correo del banco</p>
-                    <p className="text-[11px] opacity-80 truncate">
-                      {buzonActivo ? 'Leyendo pagos solo' : 'Conectar Gmail / Outlook'}
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => irAAjustes('WHATSAPP')}
-                  className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition ${
-                    tieneWhatsapp
-                      ? 'border-emerald-200 bg-emerald-50/50 text-emerald-800'
-                      : 'border-slate-200 bg-slate-50 hover:border-slate-300 text-slate-800'
-                  }`}
-                >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                      tieneWhatsapp ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'
-                    }`}
-                  >
-                    {tieneWhatsapp ? <Check className="h-3.5 w-3.5" /> : '3'}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">Tu WhatsApp</p>
-                    <p className="text-[11px] opacity-75 truncate">
-                      {tieneWhatsapp ? 'Conectado' : 'Agregar número'}
-                    </p>
-                  </div>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasoWizardInicial(1);
+                  setSeccionActiva('AJUSTES');
+                }}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 px-4 py-2 text-xs font-extrabold text-slate-950 transition"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Abrir asistente
+              </button>
             </div>
           )}
 
-          {/* 3 Tarjetas KPI Limpias */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                  Solventes
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                  <CheckCircle2 className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-slate-900">
-                  {resumen?.cantidadAlumnosAlDia || 0}
-                </span>
-                <span className="text-xs text-slate-500">
-                  de {resumen?.totalAlumnosActivos || 0} alumnos
-                </span>
-              </div>
-              <p className="mt-2 text-sm font-bold text-emerald-700">
-                {fmtMonto(resumen?.totalRecaudado || 0)} cobrados
-              </p>
-              {equivRecaudadoBs && (
-                <p className="text-xs text-slate-500 mt-0.5">≈ {equivRecaudadoBs.formateado}</p>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-rose-700">
-                  Insolventes / Pendientes
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-                  <AlertTriangle className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-slate-900">{totalInsolventes}</span>
-                <span className="text-xs text-slate-500">
-                  ({resumen?.cantidadAlumnosVencidos || 0} vencidos)
-                </span>
-              </div>
-              <p className="mt-2 text-sm font-bold text-rose-600">
-                {fmtMonto(resumen?.totalPendiente || 0)} por cobrar
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
-                  Por verificar
-                </span>
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                  <Clock className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="text-3xl font-extrabold text-slate-900">{totalPorVerificar}</span>
-                <span className="text-xs text-slate-500">comprobantes en espera</span>
-              </div>
-              <div className="mt-3">
-                <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                  <span>Avance del mes</span>
-                  <span className="font-bold text-slate-700">{porcentajeCobranza}%</span>
-                </div>
-                <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                    style={{ width: `${porcentajeCobranza}%` }}
-                  />
+          {/* 3 Pestañas orientadas a acción */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setPestanaAccion('ALERTAS')}
+              className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+                pestanaAccion === 'ALERTAS'
+                  ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-500'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle
+                  className={`h-5 w-5 ${alertas.length > 0 ? 'text-rose-600' : 'text-slate-400'}`}
+                />
+                <div>
+                  <p className="text-sm font-extrabold text-slate-900">Alertas de Pago</p>
+                  <p className="text-[11px] text-slate-500">Sin confirmar o repetidos</p>
                 </div>
               </div>
-            </div>
-          </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                  alertas.length > 0 ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                {alertas.length}
+              </span>
+            </button>
 
-          {/* Buscador + Filtros rápidos */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: 'TODOS', label: 'Todos', count: dashboard?.alumnos?.length || 0 },
-                  {
-                    id: 'INSOLVENTE',
-                    label: 'Insolventes',
-                    count: totalInsolventes,
-                  },
-                  {
-                    id: 'SOLVENTE',
-                    label: 'Solventes',
-                    count: resumen?.cantidadAlumnosAlDia || 0,
-                  },
-                  { id: 'REVISION', label: 'Por verificar', count: totalPorVerificar },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFiltroEstado(f.id)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      filtroEstado === f.id
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            <button
+              type="button"
+              onClick={() => setPestanaAccion('POR_COBRAR')}
+              className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+                pestanaAccion === 'POR_COBRAR'
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <MessageCircle
+                  className={`h-5 w-5 ${
+                    pestanaAccion === 'POR_COBRAR' ? 'text-emerald-400' : 'text-amber-600'
+                  }`}
+                />
+                <div>
+                  <p className="text-sm font-extrabold">Por Cobrar</p>
+                  <p
+                    className={`text-[11px] ${
+                      pestanaAccion === 'POR_COBRAR' ? 'text-slate-300' : 'text-slate-500'
                     }`}
                   >
-                    {f.label}{' '}
-                    <span className="opacity-70 ml-0.5">({f.count})</span>
-                  </button>
-                ))}
+                    Enviar recordatorio 1 clic
+                  </p>
+                </div>
               </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                  pestanaAccion === 'POR_COBRAR'
+                    ? 'bg-emerald-500 text-slate-950'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {porCobrar.length}
+              </span>
+            </button>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  placeholder={`Buscar alumno o ${docLabel}...`}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
-                />
+            <button
+              type="button"
+              onClick={() => setPestanaAccion('CONFIRMADOS')}
+              className={`flex items-center justify-between rounded-2xl border p-4 text-left transition ${
+                pestanaAccion === 'CONFIRMADOS'
+                  ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                  : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                <div>
+                  <p className="text-sm font-extrabold text-slate-900">Pagos Confirmados</p>
+                  <p className="text-[11px] text-slate-500">Al día este mes</p>
+                </div>
               </div>
-            </div>
-
-            {/* Tabla minimalista de 4 columnas */}
-            {alumnosFiltrados.length === 0 ? (
-              <div className="py-12 px-4 text-center">
-                <Users className="h-10 w-10 text-slate-300 mx-auto" />
-                <p className="mt-3 text-sm font-bold text-slate-700">
-                  {(dashboard?.alumnos?.length || 0) === 0
-                    ? 'Aún no tenés alumnos cargados'
-                    : 'No hay alumnos con este filtro'}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {(dashboard?.alumnos?.length || 0) === 0
-                    ? 'Agregá tu primer alumno para empezar a controlar su solvencia automáticamente.'
-                    : 'Probá cambiar el filtro o borrar la búsqueda.'}
-                </p>
-                {(dashboard?.alumnos?.length || 0) === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAlumnoEnEdicion(null);
-                      setModalAlumnoAbierto(true);
-                    }}
-                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                  >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    Agregar mi primer alumno
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-50/70 text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-100">
-                    <tr>
-                      <th className="px-4 py-3">Alumno</th>
-                      <th className="px-4 py-3">Estado</th>
-                      <th className="px-4 py-3">Cuota</th>
-                      <th className="px-4 py-3 text-right">Acción</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 text-sm">
-                    {alumnosFiltrados.map((alumno) => {
-                      const cuota = alumno.cuotaActual;
-                      const estado = cuota?.estado || 'PENDIENTE';
-                      const badge = obtenerBadgeSolvencia(estado);
-                      const esSolvente = estado === 'PAGADA';
-                      const monto = cuota?.montoEsperado ?? dojo?.cuotaMensualBase ?? 0;
-                      const equivBs =
-                        pais === 'VE'
-                          ? calcularEquivalenciaBolivares(
-                              monto,
-                              moneda,
-                              dojo?.tasaBcv,
-                              dojo?.tasaEuro
-                            )
-                          : null;
-
-                      return (
-                        <tr key={alumno.id} className="hover:bg-slate-50/70 transition">
-                          <td className="px-4 py-3.5">
-                            <p className="font-semibold text-slate-900">{alumno.nombreCompleto}</p>
-                            <p className="text-xs text-slate-500">
-                              {docLabel}: {formatearDocumento(alumno.dni)}
-                              {alumno.titularesAlternativos?.length > 0 && (
-                                <span className="ml-2 text-slate-400">
-                                  · Paga también: {alumno.titularesAlternativos[0]}
-                                </span>
-                              )}
-                            </p>
-                          </td>
-
-                          <td className="px-4 py-3.5">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${badge.classes}`}
-                            >
-                              <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
-                              {badge.label}
-                            </span>
-                            {cuota?.fechaPago && (
-                              <p className="mt-1 text-[11px] text-slate-400">
-                                {formatearFechaAR(cuota.fechaPago, { incluirHora: false })}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="px-4 py-3.5">
-                            <p className="font-bold text-slate-900">{fmtMonto(monto)}</p>
-                            {equivBs && (
-                              <p className="text-[11px] text-slate-500">≈ {equivBs.formateado}</p>
-                            )}
-                          </td>
-
-                          <td className="px-4 py-3.5 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              {!esSolvente ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAbrirWhatsApp(alumno)}
-                                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition"
-                                  >
-                                    <MessageCircle className="h-3.5 w-3.5" />
-                                    Cobrar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopiarRecordatorio(alumno)}
-                                    title="Copiar mensaje de cobro"
-                                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
-                                  >
-                                    <Copy className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={procesandoAccionId === alumno.id}
-                                    onClick={() => handleRegistrarPagoManual(alumno)}
-                                    title="Marcar pago en efectivo"
-                                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-200 transition disabled:opacity-50"
-                                  >
-                                    <Banknote className="h-3.5 w-3.5" />
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setAlumnoDetalleSeleccionado(alumno)}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                  Ver pago
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-extrabold text-emerald-800">
+                {confirmados.length}
+              </span>
+            </button>
           </div>
+
+          {/* Contenido de la pestaña de acción activa */}
+          {pestanaAccion === 'ALERTAS' && (
+            <AlertasPagoTab
+              alertas={alertas}
+              dojo={dojo}
+              rechazandoId={rechazandoId}
+              onRechazarYAvisar={handleRechazarYAvisar}
+            />
+          )}
+
+          {pestanaAccion === 'POR_COBRAR' && (
+            <PorCobrarTab
+              porCobrar={porCobrar}
+              dojo={dojo}
+              procesandoId={procesandoId}
+              onRegistrarEfectivo={handleRegistrarEfectivo}
+            />
+          )}
+
+          {pestanaAccion === 'CONFIRMADOS' && (
+            <PagosConfirmadosTab confirmados={confirmados} dojo={dojo} />
+          )}
         </div>
       )}
 
-      {/* =====================================================================
-          SECCIÓN 2: ALUMNOS
-          ===================================================================== */}
+      {/* SECCIÓN 2: ALUMNOS */}
       {seccionActiva === 'ALUMNOS' && (
         <div className="space-y-4">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Alumnos</h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Cargá tus alumnos y agregá pagadores alternativos si un familiar transfiere por ellos.
+              Cargá tus alumnos y agregá familiares que suelen transferir por ellos.
             </p>
           </div>
           <AlumnosCrudTab
@@ -804,17 +448,15 @@ export default function AdminDojoPage() {
         </div>
       )}
 
-      {/* =====================================================================
-          SECCIÓN 3: BANCO (ENTRADAS Y CONCILIACIÓN)
-          ===================================================================== */}
+      {/* SECCIÓN 3: BANCO */}
       {seccionActiva === 'BANCO' && (
         <div className="space-y-4">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-              Entradas del Banco
+              Pagos recibidos en el Banco
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Transferencias y Pagos Móviles leídos de tu correo y emparejados automáticamente.
+              Historial automático de transferencias y Pagos Móviles detectados.
             </p>
           </div>
           <MovimientosTab
@@ -827,29 +469,28 @@ export default function AdminDojoPage() {
         </div>
       )}
 
-      {/* =====================================================================
-          SECCIÓN 4: AJUSTES (COBRO, CORREO IMAP GRATIS, WHATSAPP)
-          ===================================================================== */}
+      {/* SECCIÓN 4: ASISTENTE DE CONFIGURACIÓN (4 PASOS) */}
       {seccionActiva === 'AJUSTES' && (
         <div className="space-y-4">
           <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">Ajustes</h1>
+            <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+              Configuración del Dojo
+            </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Configurá tus datos de cobro, conectá tu correo bancario gratis y vinculá tu WhatsApp.
+              Seguí estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.
             </p>
           </div>
           <ConfiguracionDojoTab
             dojo={dojo}
             slugDojo={slugDojo}
-            buzonActivo={buzonActivo}
             estadoAutomatizacion={estadoAutomatizacion}
-            subTabInicial={ajustesSubTab}
+            pasoInicial={pasoWizardInicial}
             onConfigActualizada={() => cargarTodo({ silencioso: true })}
           />
         </div>
       )}
 
-      {/* Modales reutilizados */}
+      {/* Modales */}
       <SimularCorreoModal
         abierto={modalSimuladorAbierto}
         onCerrar={() => setModalSimuladorAbierto(false)}
@@ -857,15 +498,6 @@ export default function AdminDojoPage() {
         dojo={dojo}
         alumnos={dashboard?.alumnos || []}
         onSimulacionExitosa={() => cargarTodo({ silencioso: true })}
-      />
-
-      <DetalleCuotaModal
-        abierto={Boolean(alumnoDetalleSeleccionado)}
-        alumno={alumnoDetalleSeleccionado}
-        dojo={dojo}
-        onCerrar={() => setAlumnoDetalleSeleccionado(null)}
-        onRegistrarPagoManual={handleRegistrarPagoManual}
-        procesandoPago={procesandoAccionId === alumnoDetalleSeleccionado?.id}
       />
 
       <AlumnoFormModal

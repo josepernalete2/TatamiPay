@@ -2,17 +2,124 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   coincidenNumerosReferencia,
+  conciliarPagos,
   evaluarCoincidenciaIdentidad,
   normalizarNumeroOperacion,
   parsearMontoUniversal,
   parsearNotificacionBancariaUniversal,
+  verificarReportePagoAlumno,
 } from '../src/services/conciliacion.service.js';
+import { parsearCorreoBancario } from '../src/services/parsers/index.js';
 import {
   extraerDireccionesDestinatario,
   extraerSlugsDesdeDestinatarios,
   iniciarImapListener,
 } from '../src/services/imapListener.service.js';
+import { marcarPagosNoEncontradosPorTimeout } from '../src/jobs/mensual.job.js';
 import { decryptSecret, encryptSecret } from '../src/utils/crypto.js';
+
+/**
+ * Crea un cliente Prisma en memoria para probar la máquina de estados anti-fraude
+ * y el cron de timeout de forma 100% determinista sin tocar la base de datos real.
+ */
+function crearDbEnMemoria({ dojos = [], alumnos = [], cuotas = [], movimientos = [], comprobantes = [] }) {
+  const state = {
+    dojos: [...dojos],
+    alumnos: [...alumnos],
+    cuotas: [...cuotas],
+    movimientos: [...movimientos],
+    comprobantes: [...comprobantes],
+  };
+
+  const matchFilter = (item, where = {}) => {
+    for (const [k, v] of Object.entries(where)) {
+      if (v === undefined) continue;
+      if (k === 'NOT') {
+        if (matchFilter(item, v)) return false;
+        continue;
+      }
+      if (v && typeof v === 'object' && !(v instanceof Date)) {
+        if ('in' in v && !v.in.includes(item[k])) return false;
+        if ('notIn' in v && v.notIn.includes(item[k])) return false;
+        if ('not' in v && item[k] === v.not) return false;
+        if ('lte' in v && !(new Date(item[k]).getTime() <= new Date(v.lte).getTime())) return false;
+      } else if (item[k] !== v) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const api = {
+    state,
+    dojo: {
+      findUnique: async ({ where }) => state.dojos.find((d) => d.id === where.id) || null,
+    },
+    movimientoBancario: {
+      findMany: async ({ where } = {}) => state.movimientos.filter((m) => matchFilter(m, where)),
+      update: async ({ where, data }) => {
+        const idx = state.movimientos.findIndex((m) => m.id === where.id);
+        state.movimientos[idx] = { ...state.movimientos[idx], ...data };
+        return state.movimientos[idx];
+      },
+    },
+    cuota: {
+      findMany: async ({ where, include } = {}) =>
+        state.cuotas
+          .filter((c) => matchFilter(c, where))
+          .map((c) => ({
+            ...c,
+            ...(include?.alumno ? { alumno: state.alumnos.find((a) => a.id === c.alumnoId) } : {}),
+            ...(include?.comprobantes
+              ? { comprobantes: state.comprobantes.filter((cp) => cp.cuotaId === c.id) }
+              : {}),
+          })),
+      update: async ({ where, data }) => {
+        const idx = state.cuotas.findIndex((c) => c.id === where.id);
+        state.cuotas[idx] = { ...state.cuotas[idx], ...data };
+        return state.cuotas[idx];
+      },
+    },
+    comprobanteAlumno: {
+      findUnique: async ({ where, include } = {}) => {
+        const comp = state.comprobantes.find((c) => c.id === where.id);
+        if (!comp) return null;
+        return {
+          ...comp,
+          ...(include?.cuota ? { cuota: state.cuotas.find((q) => q.id === comp.cuotaId) } : {}),
+          ...(include?.alumno ? { alumno: state.alumnos.find((a) => a.id === comp.alumnoId) } : {}),
+        };
+      },
+      findMany: async ({ where, include } = {}) =>
+        state.comprobantes
+          .filter((c) => matchFilter(c, where))
+          .map((c) => ({
+            ...c,
+            ...(include?.cuota ? { cuota: state.cuotas.find((q) => q.id === c.cuotaId) } : {}),
+            ...(include?.alumno ? { alumno: state.alumnos.find((a) => a.id === c.alumnoId) } : {}),
+          })),
+      update: async ({ where, data }) => {
+        const idx = state.comprobantes.findIndex((c) => c.id === where.id);
+        state.comprobantes[idx] = { ...state.comprobantes[idx], ...data };
+        return state.comprobantes[idx];
+      },
+      updateMany: async ({ where, data }) => {
+        let count = 0;
+        state.comprobantes = state.comprobantes.map((c) => {
+          if (matchFilter(c, where)) {
+            count += 1;
+            return { ...c, ...data };
+          }
+          return c;
+        });
+        return { count };
+      },
+    },
+    $transaction: async (fn) => fn(api),
+  };
+
+  return api;
+}
 
 test('parsearMontoUniversal soporta Bs., USD, EUR y ARS', () => {
   assert.equal(parsearMontoUniversal('Bs. 1.500,00'), 1500);
@@ -22,8 +129,8 @@ test('parsearMontoUniversal soporta Bs., USD, EUR y ARS', () => {
   assert.equal(parsearMontoUniversal('$ 35.000,00'), 35000);
 });
 
-test('VE: Pago Móvil Banesco extrae monto Bs., cédula, teléfono origen y referencia', () => {
-  const correo = `
+test('Parsers modulares: contrato estándar VE (Banesco, Mercantil, BDV, Bancamiga, Provincial)', () => {
+  const correoBanesco = `
     Banesco Banco Universal - Aviso de Pago Móvil
     Recibiste un Pago Móvil de CARLOS EDUARDO RIVAS
     Monto acreditado: Bs. 1.500,00
@@ -31,53 +138,294 @@ test('VE: Pago Móvil Banesco extrae monto Bs., cédula, teléfono origen y refe
     Teléfono origen: 0414-1234567
     Nro. de referencia: 849201
   `;
-  const r = parsearNotificacionBancariaUniversal(correo, { pais: 'VE', moneda: 'USD' });
+  const r = parsearCorreoBancario(correoBanesco, { pais: 'VE', moneda: 'USD' });
   assert.equal(r.bancoOrigen, 'Banesco');
   assert.equal(r.moneda, 'VES');
   assert.equal(r.monto, 1500);
-  assert.equal(r.remitenteNombre, 'CARLOS EDUARDO RIVAS');
+  assert.equal(r.referencia, '849201');
+  assert.equal(r.titularOrigen, 'CARLOS EDUARDO RIVAS');
+  assert.ok(r.fecha instanceof Date);
   assert.equal(r.documentoFiscal, 'V-18456789');
   assert.equal(r.telefonoOrigen, '0414-1234567');
-  assert.equal(r.numeroOperacion, '849201');
   assert.equal(coincidenNumerosReferencia('000012849201', '849201'), true);
-});
 
-test('VE: Mercantil y BDV se detectan con prioridad venezolana', () => {
+  const bancamiga = parsearCorreoBancario(
+    `Bancamiga Banco Universal - Pago Móvil Recibido\nOrdenante: ANA PEREZ\nCédula: V-20111222\nMonto: Bs. 1.365,00\nReferencia: 554433`,
+    { pais: 'VE' }
+  );
+  assert.equal(bancamiga.bancoOrigen, 'Bancamiga');
+  assert.equal(bancamiga.moneda, 'VES');
+  assert.equal(bancamiga.monto, 1365);
+  assert.equal(bancamiga.referencia, '554433');
+
+  const provincial = parsearCorreoBancario(
+    `BBVA Provincial - Provinet Aviso\nRemitente: JOSE GOMEZ\nMonto: Bs. 2.100,00\nNúmero de referencia: 998877`,
+    { pais: 'VE' }
+  );
+  assert.equal(provincial.bancoOrigen, 'BBVA Provincial');
+  assert.equal(provincial.referencia, '998877');
+
   const mercantil = parsearNotificacionBancariaUniversal(
     `Banco Mercantil - Notificación Tpago\nCliente origen: RIVAS CARLOS EDUARDO\nIdentificación: V-18456789\nMonto: Bs. 2.055,00\nNúmero de referencia: 00492817`,
     { pais: 'VE' }
   );
   assert.equal(mercantil.bancoOrigen, 'Banco Mercantil');
   assert.equal(mercantil.monto, 2055);
-  assert.equal(normalizarNumeroOperacion(mercantil.numeroOperacion), '492817');
+  assert.equal(normalizarNumeroOperacion(mercantil.referencia), '492817');
 
   const bdv = parsearNotificacionBancariaUniversal(
     `Banco de Venezuela - PagoMóvilBDV Recibido\nOrdenante: CARLOS EDUARDO RIVAS\nCédula: V-18456789\nImporte: Bs. 2.055,00\nReferencia: 773920`,
     { pais: 'VE' }
   );
   assert.equal(bdv.bancoOrigen, 'Banco de Venezuela (BDV)');
-  assert.equal(bdv.numeroOperacion, '773920');
+  assert.equal(bdv.referencia, '773920');
 });
 
-test('AR: Mercado Pago y Galicia extraen ARS, CUIT y operación', () => {
-  const mp = parsearNotificacionBancariaUniversal(
+test('Parsers modulares: contrato estándar AR (Mercado Pago y Galicia)', () => {
+  const mp = parsearCorreoBancario(
     `Recibiste una transferencia de Lucas Ezequiel Sosa por $ 35.000,00 en tu cuenta de Mercado Pago.\nCUIT/CUIL: 20-36901245-1\nNúmero de operación: 89451203948`,
     { pais: 'AR', moneda: 'ARS' }
   );
   assert.equal(mp.bancoOrigen, 'Mercado Pago');
   assert.equal(mp.moneda, 'ARS');
   assert.equal(mp.monto, 35000);
-  assert.equal(mp.remitenteNombre, 'Lucas Ezequiel Sosa');
+  assert.equal(mp.referencia, '89451203948');
+  assert.equal(mp.titularOrigen, 'Lucas Ezequiel Sosa');
+  assert.ok(mp.fecha instanceof Date);
   assert.equal(mp.remitenteCuitCuil, '20-36901245-1');
-  assert.equal(mp.numeroOperacion, '89451203948');
 
-  const gal = parsearNotificacionBancariaUniversal(
+  const gal = parsearCorreoBancario(
     `Banco Galicia - Aviso\nImporte acreditado: $ 35.000,00\nOrdenante: QUIROGA MARTA SUSANA\nCUIT del ordenante: 27-21458930-4\nNro. de comprobante: 0004928173`,
     { pais: 'AR' }
   );
   assert.equal(gal.bancoOrigen, 'Banco Galicia');
-  assert.equal(gal.remitenteNombre, 'QUIROGA MARTA SUSANA');
-  assert.equal(normalizarNumeroOperacion(gal.numeroOperacion), '4928173');
+  assert.equal(gal.titularOrigen, 'QUIROGA MARTA SUSANA');
+  assert.equal(normalizarNumeroOperacion(gal.referencia), '4928173');
+});
+
+test('Máquina de estados: pago verificado AR (cruce automático con Mercado Pago)', async () => {
+  const ahora = new Date('2026-12-14T15:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-ar', pais: 'AR', moneda: 'ARS' }],
+    alumnos: [
+      { id: 'al-1', dojoId: 'dojo-ar', nombreCompleto: 'Lucas Sosa', dni: '36901245', activo: true, titularesAlternativos: [] },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-ar-1',
+        dojoId: 'dojo-ar',
+        alumnoId: 'al-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 35000,
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '89451203948',
+        createdAt: ahora,
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-ar-1',
+        dojoId: 'dojo-ar',
+        alumnoId: 'al-1',
+        cuotaId: 'cuota-ar-1',
+        montoDetectado: 35000,
+        numeroOperacionDetectado: '89451203948',
+        referenciaBancaria: '89451203948',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: ahora,
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-ar-1',
+        dojoId: 'dojo-ar',
+        bancoOrigen: 'Mercado Pago',
+        moneda: 'ARS',
+        monto: 35000,
+        remitenteNombre: 'Lucas Sosa',
+        remitenteCuitCuil: '20-36901245-1',
+        numeroOperacion: '89451203948',
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  const res = await verificarReportePagoAlumno('dojo-ar', 'comp-ar-1', { db, fechaReferencia: ahora });
+
+  assert.equal(res.estadoVerificacion, 'VERIFICADO');
+  assert.equal(res.conciliadoAutomaticamente, true);
+  assert.equal(db.state.cuotas[0].estado, 'PAGADA');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'VERIFICADO');
+  assert.ok(db.state.cuotas[0].verificadoEn instanceof Date);
+  assert.equal(db.state.comprobantes[0].estadoVerificacion, 'VERIFICADO');
+  assert.equal(db.state.movimientos[0].conciliado, true);
+});
+
+test('Máquina de estados: pago verificado VE (tasa BCV + recuperación desde ALERTA_NO_ENCONTRADO)', async () => {
+  const ahora = new Date('2026-12-14T16:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-ve', pais: 'VE', moneda: 'USD', tasaBcv: 50 }],
+    alumnos: [
+      { id: 'al-ve-1', dojoId: 'dojo-ve', nombreCompleto: 'Carlos Rivas', dni: 'V-18456789', activo: true, titularesAlternativos: [] },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-ve-1',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-ve-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 30, // 30 USD * 50 BCV = Bs. 1500
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'ALERTA_NO_ENCONTRADO',
+        referenciaBancaria: '849201',
+        createdAt: new Date('2026-12-14T15:00:00Z'),
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-ve-1',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-ve-1',
+        cuotaId: 'cuota-ve-1',
+        montoDetectado: 1500,
+        numeroOperacionDetectado: '849201',
+        referenciaBancaria: '849201',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'ALERTA_NO_ENCONTRADO',
+        createdAt: new Date('2026-12-14T15:00:00Z'),
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-ve-1',
+        dojoId: 'dojo-ve',
+        bancoOrigen: 'Banesco',
+        moneda: 'VES',
+        monto: 1500,
+        remitenteNombre: 'CARLOS RIVAS',
+        remitenteCuitCuil: 'V-18456789 · 0414-1234567',
+        numeroOperacion: '000012849201',
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  // Cuando llega tarde el correo bancario, conciliarPagos cruza también pagos en ALERTA_NO_ENCONTRADO
+  const res = await conciliarPagos('dojo-ve', { db, fechaReferencia: ahora });
+
+  assert.equal(res.totalConciliados, 1);
+  assert.equal(db.state.cuotas[0].estado, 'PAGADA');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'VERIFICADO');
+  assert.ok(db.state.cuotas[0].verificadoEn instanceof Date);
+  assert.equal(db.state.comprobantes[0].estadoVerificacion, 'VERIFICADO');
+});
+
+test('Anti-fraude: referencia bancaria ya verificada se marca inmediatamente como ALERTA_DUPLICADO', async () => {
+  const ahora = new Date('2026-12-14T17:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-ve', pais: 'VE', moneda: 'USD', tasaBcv: 50 }],
+    alumnos: [
+      { id: 'al-1', dojoId: 'dojo-ve', nombreCompleto: 'Alumno A', dni: 'V-11111111', activo: true },
+      { id: 'al-2', dojoId: 'dojo-ve', nombreCompleto: 'Alumno B', dni: 'V-22222222', activo: true },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-1',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 30,
+        estado: 'PAGADA',
+        estadoVerificacion: 'VERIFICADO',
+        referenciaBancaria: '000012849201',
+      },
+      {
+        id: 'cuota-2',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-2',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 30,
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '849201',
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-1',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-1',
+        cuotaId: 'cuota-1',
+        montoDetectado: 1500,
+        numeroOperacionDetectado: '000012849201',
+        referenciaBancaria: '000012849201',
+        estadoValidacion: 'CONCILIADO_AUTO',
+        estadoVerificacion: 'VERIFICADO',
+      },
+      {
+        id: 'comp-fraude',
+        dojoId: 'dojo-ve',
+        alumnoId: 'al-2',
+        cuotaId: 'cuota-2',
+        montoDetectado: 1500,
+        numeroOperacionDetectado: '849201',
+        referenciaBancaria: '849201',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+      },
+    ],
+  });
+
+  const res = await verificarReportePagoAlumno('dojo-ve', 'comp-fraude', { db, fechaReferencia: ahora });
+
+  assert.equal(res.estadoVerificacion, 'ALERTA_DUPLICADO');
+  assert.equal(res.duplicado, true);
+  assert.equal(db.state.comprobantes[1].estadoVerificacion, 'ALERTA_DUPLICADO');
+  assert.equal(db.state.cuotas[1].estadoVerificacion, 'ALERTA_DUPLICADO');
+  assert.ok(db.state.cuotas[1].motivoRechazo.includes('849201'));
+});
+
+test('Cron timeout: pagos EN_VERIFICACION >30 min sin match pasan a ALERTA_NO_ENCONTRADO', async () => {
+  const ahora = new Date('2026-12-14T18:00:00Z');
+  const hace45Min = new Date(ahora.getTime() - 45 * 60 * 1000);
+  const hace10Min = new Date(ahora.getTime() - 10 * 60 * 1000);
+
+  const db = crearDbEnMemoria({
+    cuotas: [
+      { id: 'c-vieja', estado: 'EN_REVISION', estadoVerificacion: 'EN_VERIFICACION' },
+      { id: 'c-reciente', estado: 'EN_REVISION', estadoVerificacion: 'EN_VERIFICACION' },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-viejo',
+        cuotaId: 'c-vieja',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: hace45Min,
+      },
+      {
+        id: 'comp-reciente',
+        cuotaId: 'c-reciente',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: hace10Min,
+      },
+    ],
+  });
+
+  const res = await marcarPagosNoEncontradosPorTimeout({ db, ahora, timeoutMinutos: 30 });
+
+  assert.equal(res.pagosMarcadosAlerta, 1);
+  assert.equal(db.state.comprobantes[0].estadoVerificacion, 'ALERTA_NO_ENCONTRADO');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'ALERTA_NO_ENCONTRADO');
+  assert.equal(db.state.comprobantes[1].estadoVerificacion, 'EN_VERIFICACION');
+  assert.equal(db.state.cuotas[1].estadoVerificacion, 'EN_VERIFICACION');
 });
 
 test('Identidad: cédula VE, teléfono Pago Móvil, CUIT AR y pagador alternativo', () => {

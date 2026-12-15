@@ -11,7 +11,10 @@ import {
   ejecutarConciliacionManual,
   listarMovimientosYAlertas,
   obtenerDashboardDojo,
+  obtenerDashboardResumido,
+  probarConexionConfiguracionDojo,
   probarConexionImapDojo,
+  rechazarPagoDojo,
   registrarPagoManualEfectivo,
   sincronizarCuotasDojo,
 } from '../controllers/dojos.controller.js';
@@ -23,11 +26,16 @@ const router = Router();
 // Todas las rutas de administración exigen JWT válido y aislamiento estricto por :slugDojo
 router.use('/:slugDojo', requireAuth, resolveDojoBySlug, requireDojoAccess);
 
-// Resumen financiero mensual en ARS + listado de estado de cuotas
+// Resumen financiero mensual + listado de estado de cuotas
 router.get('/:slugDojo/dashboard', obtenerDashboardDojo);
+router.get('/:slugDojo/dashboard/resumen', obtenerDashboardResumido);
+
+// Rechazar pago reportado y devolver enlaces listos de WhatsApp
+router.post('/:slugDojo/pagos/:id/rechazar', rechazarPagoDojo);
 
 // Configuración comercial y bancaria del Dojo
 router.patch('/:slugDojo/config', actualizarConfiguracionDojo);
+router.post('/:slugDojo/configuracion/probar-conexion', probarConexionConfiguracionDojo);
 
 // Probar conexión IMAP propia del Dojo (gratis con App Password)
 router.post('/:slugDojo/probar-imap', probarConexionImapDojo);

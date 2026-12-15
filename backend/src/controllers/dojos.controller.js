@@ -3,6 +3,12 @@ import { conciliarPagos } from '../services/conciliacion.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
 import { probarConexionImap } from '../services/imapListener.service.js';
 import { sincronizarCuotasMensuales } from '../jobs/mensual.job.js';
+import {
+  alertaPagoNoVerificado,
+  construirWhatsappChatDirectoUrl,
+  pagoVerificado,
+  recordatorioCobro,
+} from '../utils/whatsappTemplates.js';
 
 /**
  * GET /api/dojos/:slugDojo/dashboard
@@ -106,6 +112,12 @@ export async function obtenerDashboardDojo(req, res, next) {
               anio: cuotaMes.anio,
               montoEsperado: montoCuota,
               estado: estadoCuota,
+              estadoVerificacion: cuotaMes.estadoVerificacion,
+              referenciaBancaria:
+                cuotaMes.referenciaBancaria || ultimoComprobante?.referenciaBancaria || null,
+              fechaLimiteReporte: cuotaMes.fechaLimiteReporte,
+              verificadoEn: cuotaMes.verificadoEn,
+              motivoRechazo: cuotaMes.motivoRechazo,
               fechaPago: cuotaMes.fechaPago,
               ultimoComprobante: ultimoComprobante
                 ? {
@@ -113,7 +125,10 @@ export async function obtenerDashboardDojo(req, res, next) {
                     archivoUrl: ultimoComprobante.archivoUrl,
                     montoDetectado: Number(ultimoComprobante.montoDetectado),
                     numeroOperacionDetectado: ultimoComprobante.numeroOperacionDetectado,
+                    referenciaBancaria: ultimoComprobante.referenciaBancaria,
                     estadoValidacion: ultimoComprobante.estadoValidacion,
+                    estadoVerificacion: ultimoComprobante.estadoVerificacion,
+                    motivoRechazo: ultimoComprobante.motivoRechazo,
                     createdAt: ultimoComprobante.createdAt,
                   }
                 : null,
@@ -161,6 +176,11 @@ export async function obtenerDashboardDojo(req, res, next) {
         telefonoWhatsapp: dojo.telefonoWhatsapp,
         cuotaMensualBase: Number(dojo.cuotaMensualBase),
         diaVencimientoDefault: dojo.diaVencimientoDefault,
+        nombreEncargado: dojo.nombreEncargado || null,
+        pagoMovilBanco: dojo.pagoMovilBanco || null,
+        pagoMovilTelefono: dojo.pagoMovilTelefono || null,
+        pagoMovilCedula: dojo.pagoMovilCedula || null,
+        onboardingCompletado: Boolean(dojo.onboardingCompletado),
         imapConfigurado: imapPropioActivo,
         imapHost: dojo.imapHost || null,
         imapPort: dojo.imapPort || 993,
@@ -367,6 +387,28 @@ export async function actualizarConfiguracionDojo(req, res, next) {
         return res.status(400).json({ ok: false, error: 'El nombre del dojo no puede estar vacío.' });
       }
       data.nombre = nombreLimpio;
+    }
+
+    if (body.nombreEncargado !== undefined) {
+      data.nombreEncargado = body.nombreEncargado ? String(body.nombreEncargado).trim() : null;
+    }
+
+    if (body.pagoMovilBanco !== undefined) {
+      data.pagoMovilBanco = body.pagoMovilBanco ? String(body.pagoMovilBanco).trim() : null;
+    }
+
+    if (body.pagoMovilTelefono !== undefined) {
+      data.pagoMovilTelefono = body.pagoMovilTelefono ? String(body.pagoMovilTelefono).trim() : null;
+    }
+
+    if (body.pagoMovilCedula !== undefined) {
+      data.pagoMovilCedula = body.pagoMovilCedula
+        ? String(body.pagoMovilCedula).trim().toUpperCase()
+        : null;
+    }
+
+    if (body.onboardingCompletado !== undefined) {
+      data.onboardingCompletado = Boolean(body.onboardingCompletado);
     }
 
     const paisFinal =
@@ -726,6 +768,388 @@ export async function registrarPagoManualEfectivo(req, res, next) {
         ...resultado.movManual,
         monto: Number(resultado.movManual.monto),
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * GET /api/dojos/:slugDojo/dashboard/resumen
+ * Devuelve el dashboard simplificado en 3 bloques accionables:
+ *  - alertas: ALERTA_NO_ENCONTRADO y ALERTA_DUPLICADO
+ *  - porCobrar: vencidos o pendientes / próximos a vencer, cada uno con `whatsappLink` listo
+ *  - confirmados: pagos verificados / al día
+ */
+export async function obtenerDashboardResumido(req, res, next) {
+  try {
+    const { dojo } = req;
+    const ahora = new Date();
+    const mes = req.query.mes ? Number.parseInt(req.query.mes, 10) : ahora.getMonth() + 1;
+    const anio = req.query.anio ? Number.parseInt(req.query.anio, 10) : ahora.getFullYear();
+
+    if (!Number.isInteger(mes) || mes < 1 || mes > 12 || !Number.isInteger(anio)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Parámetros de período inválidos (`mes` debe ser 1-12 y `anio` numérico).',
+      });
+    }
+
+    const alumnos = await prisma.alumno.findMany({
+      where: { dojoId: dojo.id, activo: true },
+      include: {
+        cuotas: {
+          where: { mes, anio },
+          include: {
+            comprobantes: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+            },
+            movimientosBancarios: {
+              orderBy: { fechaAcreditacion: 'desc' },
+              take: 1,
+            },
+          },
+        },
+      },
+      orderBy: { nombreCompleto: 'asc' },
+    });
+
+    const alertas = [];
+    const porCobrar = [];
+    const confirmados = [];
+
+    for (const alumno of alumnos) {
+      const cuota = alumno.cuotas[0] || null;
+      const comp = cuota?.comprobantes?.[0] || null;
+      const mov = cuota?.movimientosBancarios?.[0] || null;
+      const monto = cuota ? Number(cuota.montoEsperado) : Number(dojo.cuotaMensualBase);
+
+      const estadoVerif =
+        comp?.estadoVerificacion || cuota?.estadoVerificacion || 'EN_VERIFICACION';
+      const referencia =
+        comp?.referenciaBancaria ||
+        cuota?.referenciaBancaria ||
+        comp?.numeroOperacionDetectado ||
+        mov?.numeroOperacion ||
+        null;
+
+      const baseItem = {
+        alumnoId: alumno.id,
+        nombreCompleto: alumno.nombreCompleto,
+        dni: alumno.dni,
+        telefono: alumno.telefono,
+        cuotaId: cuota?.id || null,
+        comprobanteId: comp?.id || null,
+        monto,
+        moneda: dojo.moneda,
+        estadoCuota: cuota?.estado || 'PENDIENTE',
+        estadoVerificacion: estadoVerif,
+        referenciaBancaria: referencia,
+        fechaPago: cuota?.fechaPago || null,
+        verificadoEn: cuota?.verificadoEn || comp?.verificadoEn || null,
+        motivoRechazo: cuota?.motivoRechazo || comp?.motivoRechazo || null,
+        whatsappChatDirectoUrl: construirWhatsappChatDirectoUrl(alumno.telefono),
+      };
+
+      // Bloque 1: Alertas anti-fraude (ALERTA_NO_ENCONTRADO / ALERTA_DUPLICADO)
+      if (
+        cuota?.estado !== 'PAGADA' &&
+        ['ALERTA_NO_ENCONTRADO', 'ALERTA_DUPLICADO'].includes(estadoVerif)
+      ) {
+        const aviso = alertaPagoNoVerificado({
+          dojo,
+          alumno,
+          cuota: { ...cuota, mes, anio, referenciaBancaria: referencia },
+          motivoRechazo: baseItem.motivoRechazo,
+        });
+        alertas.push({
+          ...baseItem,
+          whatsappAvisoErrorUrl: aviso.url,
+          whatsappLink: aviso.url,
+        });
+        continue;
+      }
+
+      // Bloque 3: Confirmados (PAGADA o VERIFICADO)
+      if (cuota?.estado === 'PAGADA' || estadoVerif === 'VERIFICADO') {
+        const confirm = pagoVerificado({
+          dojo,
+          alumno,
+          cuota: { ...cuota, mes, anio, montoEsperado: monto },
+        });
+        confirmados.push({
+          ...baseItem,
+          bancoOrigen: mov?.bancoOrigen || null,
+          whatsappConfirmacionUrl: confirm.url,
+        });
+        continue;
+      }
+
+      // Bloque 2: Por cobrar (VENCIDA, PENDIENTE o EN_REVISION esperando banco)
+      const recordatorio = recordatorioCobro({
+        dojo,
+        alumno,
+        cuota: { ...(cuota || {}), mes, anio, montoEsperado: monto },
+      });
+      porCobrar.push({
+        ...baseItem,
+        esVencido: cuota?.estado === 'VENCIDA',
+        whatsappLink: recordatorio.url,
+        whatsappMensaje: recordatorio.texto,
+      });
+    }
+
+    // Ordenar porCobrar dejando primero los vencidos
+    porCobrar.sort((a, b) => Number(b.esVencido) - Number(a.esVencido));
+
+    return res.json({
+      ok: true,
+      periodo: { mes, anio },
+      totales: {
+        alertas: alertas.length,
+        porCobrar: porCobrar.length,
+        confirmados: confirmados.length,
+      },
+      alertas,
+      porCobrar,
+      confirmados,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/:slugDojo/pagos/:id/rechazar
+ * Marca un pago (por comprobanteId o cuotaId) como RECHAZADO, guarda motivoRechazo
+ * y devuelve los enlaces listos de WhatsApp para avisar al alumno.
+ */
+export async function rechazarPagoDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const { id } = req.params;
+    const motivoLimpio =
+      String(req.body?.motivoRechazo || req.body?.motivo || '').trim() ||
+      'El pago reportado no coincide con los ingresos acreditados en nuestra cuenta bancaria.';
+
+    let comprobante = await prisma.comprobanteAlumno.findFirst({
+      where: { id, dojoId: dojo.id },
+      include: { alumno: true, cuota: true },
+    });
+
+    let cuota = comprobante?.cuota || null;
+    let alumno = comprobante?.alumno || null;
+
+    if (!comprobante) {
+      cuota = await prisma.cuota.findFirst({
+        where: { id, dojoId: dojo.id },
+        include: {
+          alumno: true,
+          comprobantes: { orderBy: { createdAt: 'desc' }, take: 1 },
+        },
+      });
+      if (!cuota) {
+        return res.status(404).json({
+          ok: false,
+          error: 'No se encontró el pago o cuota especificado en este dojo.',
+        });
+      }
+      alumno = cuota.alumno;
+      comprobante = cuota.comprobantes?.[0] || null;
+    }
+
+    const ahora = new Date();
+    const diaVenc = alumno?.diaVencimientoPersonal ?? dojo.diaVencimientoDefault ?? 10;
+    const esVencida =
+      cuota.anio < ahora.getFullYear() ||
+      (cuota.anio === ahora.getFullYear() && cuota.mes < ahora.getMonth() + 1) ||
+      (cuota.anio === ahora.getFullYear() &&
+        cuota.mes === ahora.getMonth() + 1 &&
+        ahora.getDate() > diaVenc);
+
+    await prisma.$transaction(async (tx) => {
+      if (comprobante) {
+        await tx.comprobanteAlumno.update({
+          where: { id: comprobante.id },
+          data: {
+            estadoValidacion: 'DISCREPANCIA',
+            estadoVerificacion: 'RECHAZADO',
+            motivoRechazo: motivoLimpio,
+          },
+        });
+      }
+
+      await tx.cuota.update({
+        where: { id: cuota.id },
+        data: {
+          estado: esVencida ? 'VENCIDA' : 'PENDIENTE',
+          estadoVerificacion: 'RECHAZADO',
+          motivoRechazo: motivoLimpio,
+          fechaPago: null,
+          verificadoEn: null,
+        },
+      });
+    });
+
+    const referencia =
+      comprobante?.referenciaBancaria ||
+      cuota.referenciaBancaria ||
+      comprobante?.numeroOperacionDetectado ||
+      null;
+
+    const aviso = alertaPagoNoVerificado({
+      dojo,
+      alumno,
+      cuota: { ...cuota, referenciaBancaria: referencia },
+      motivoRechazo: motivoLimpio,
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: `Pago rechazado correctamente. Ya podés avisarle a ${alumno.nombreCompleto} por WhatsApp.`,
+      pagoId: comprobante?.id || cuota.id,
+      cuotaId: cuota.id,
+      estadoVerificacion: 'RECHAZADO',
+      motivoRechazo: motivoLimpio,
+      whatsappAvisoErrorUrl: aviso.url,
+      whatsappChatDirectoUrl: construirWhatsappChatDirectoUrl(alumno?.telefono),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/:slugDojo/configuracion/probar-conexion
+ * Diagnostica en lenguaje humano si el dojo tiene todo listo para cobrar y verificar pagos:
+ * país, datos bancarios, WhatsApp y correo de alertas bancarias.
+ */
+export async function probarConexionConfiguracionDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const pais = String(dojo.pais || '').toUpperCase();
+    const checks = [];
+
+    // 1. País configurado
+    const paisValido = pais === 'AR' || pais === 'VE';
+    checks.push({
+      id: 'pais',
+      titulo: 'País y moneda',
+      ok: paisValido,
+      mensaje: paisValido
+        ? `Tu academia está configurada en modo ${pais === 'AR' ? 'Argentina (ARS)' : `Venezuela (${dojo.moneda})`}.`
+        : 'Falta elegir el país de tu academia (Argentina o Venezuela).',
+    });
+
+    // 2. Datos bancarios para cobrar
+    let datosBancariosOk = false;
+    let mensajeBanco = '';
+    if (pais === 'AR') {
+      datosBancariosOk = Boolean(
+        dojo.bancoPrincipal?.trim() && (dojo.aliasCbu?.trim() || dojo.cbuCvu?.trim())
+      );
+      mensajeBanco = datosBancariosOk
+        ? `Datos listos: ${dojo.bancoPrincipal} (${dojo.aliasCbu || dojo.cbuCvu}).`
+        : 'Falta completar tu Alias o CBU/CVU para que tus alumnos sepan dónde transferirte.';
+    } else {
+      let tienePm = Boolean(dojo.pagoMovilTelefono?.trim() && dojo.pagoMovilCedula?.trim());
+      if (!tienePm && dojo.datosPagoMovil) {
+        try {
+          const pm = JSON.parse(dojo.datosPagoMovil);
+          tienePm = Boolean(pm?.telefono && pm?.cedulaRif);
+        } catch {
+          tienePm = dojo.datosPagoMovil.trim().length >= 8;
+        }
+      }
+      datosBancariosOk = Boolean(tienePm || dojo.aliasCbu?.trim().length >= 6);
+      mensajeBanco = datosBancariosOk
+        ? `Datos de Pago Móvil / cobro listos en ${dojo.bancoPrincipal || 'tu banco'}.`
+        : 'Falta cargar tu teléfono y cédula de Pago Móvil para mostrarlos a tus alumnos.';
+    }
+    checks.push({
+      id: 'datosBancarios',
+      titulo: 'Datos bancarios de cobro',
+      ok: datosBancariosOk,
+      mensaje: mensajeBanco,
+    });
+
+    // 3. WhatsApp del dojo
+    const telDigitos = String(dojo.telefonoWhatsapp || '').replace(/\D/g, '');
+    const whatsappOk = telDigitos.length >= 8;
+    checks.push({
+      id: 'whatsapp',
+      titulo: 'WhatsApp del dojo',
+      ok: whatsappOk,
+      mensaje: whatsappOk
+        ? `Número de WhatsApp conectado (${dojo.telefonoWhatsapp}).`
+        : 'Todavía no cargaste tu número de WhatsApp para recibir avisos y enviar recordatorios.',
+    });
+
+    // 4. Correo de alertas bancarias (IMAP propio o buzón maestro)
+    const imapPropioConfigurado = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
+    const imapMaestroConfigurado = Boolean(
+      (process.env.IMAP_USER || '').trim() && (process.env.IMAP_PASS || '').trim()
+    );
+    let correoOk = false;
+    let mensajeCorreo = '';
+
+    if (imapPropioConfigurado) {
+      const probarEnVivo = req.body?.verificarImapEnVivo !== false;
+      if (probarEnVivo) {
+        try {
+          const passReal = decryptSecret(dojo.imapPassEncrypted);
+          await probarConexionImap({
+            host: dojo.imapHost || 'imap.gmail.com',
+            port: dojo.imapPort || 993,
+            user: dojo.imapUser,
+            pass: passReal,
+          });
+          correoOk = true;
+          mensajeCorreo = `Conexión verificada con tu correo ${dojo.imapUser}. TatamiPay ya lee tus avisos bancarios automáticamente.`;
+        } catch {
+          correoOk = false;
+          mensajeCorreo = `No pudimos iniciar sesión en ${dojo.imapUser}. Revisá que la Contraseña de Aplicación de 16 letras sea correcta.`;
+        }
+      } else {
+        correoOk = true;
+        mensajeCorreo = `Correo propio configurado (${dojo.imapUser}).`;
+      }
+    } else if (imapMaestroConfigurado && dojo.emailReceptor) {
+      correoOk = true;
+      mensajeCorreo = `Buzón automático activo para ${dojo.emailReceptor}. Recordá reenviar allí los avisos de tu banco.`;
+    } else {
+      correoOk = false;
+      mensajeCorreo =
+        'Todavía no conectaste el correo donde llegan los avisos de tu banco. Conectalo con tu Gmail/Outlook para activar la verificación automática.';
+    }
+
+    checks.push({
+      id: 'correoBanco',
+      titulo: 'Correo de alertas bancarias',
+      ok: correoOk,
+      mensaje: mensajeCorreo,
+    });
+
+    const listoParaOperar = checks.every((c) => c.ok);
+    const pendientes = checks.filter((c) => !c.ok);
+
+    if (listoParaOperar && !dojo.onboardingCompletado) {
+      await prisma.dojo.update({
+        where: { id: dojo.id },
+        data: { onboardingCompletado: true },
+      });
+    }
+
+    return res.json({
+      ok: true,
+      listoParaOperar,
+      resumenHumano: listoParaOperar
+        ? '¡Todo listo! Tu dojo está conectado para cobrar, enviar avisos por WhatsApp y verificar pagos automáticamente.'
+        : `Falta completar ${pendientes.length} paso${pendientes.length > 1 ? 's' : ''}: ${pendientes
+            .map((p) => p.titulo)
+            .join(', ')}.`,
+      checks,
     });
   } catch (error) {
     return next(error);

@@ -2,10 +2,8 @@ import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import prisma from '../lib/prisma.js';
 import { decryptSecret } from '../utils/crypto.js';
-import {
-  conciliarPagos,
-  parsearNotificacionBancariaUniversal,
-} from './conciliacion.service.js';
+import { conciliarPagos } from './conciliacion.service.js';
+import { parsearCorreoBancario } from './parsers/index.js';
 
 const INTERVALO_REVISION_GLOBAL_MS = 60 * 1000;
 const INTERVALO_REVISION_DOJOS_MS = 90 * 1000;
@@ -102,7 +100,7 @@ export async function procesarNotificacionBancariaDojo(
   dojo,
   { textoCorreo, asunto = '', remitenteEmail = '', fechaRecibido }
 ) {
-  const parsed = parsearNotificacionBancariaUniversal(textoCorreo, {
+  const parsed = parsearCorreoBancario(textoCorreo, {
     pais: dojo.pais,
     moneda: dojo.moneda,
     asunto,
@@ -118,7 +116,7 @@ export async function procesarNotificacionBancariaDojo(
     };
   }
 
-  const numeroOperacionFinal = String(parsed.numeroOperacion);
+  const numeroOperacionFinal = String(parsed.referencia || parsed.numeroOperacion);
 
   const existente = await prisma.movimientoBancario.findUnique({
     where: {

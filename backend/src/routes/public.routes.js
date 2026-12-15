@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   buscarAlumnoPublico,
+  obtenerEstadoPagoPublico,
   obtenerInfoPublicaDojo,
   subirComprobantePublico,
 } from '../controllers/public.controller.js';
@@ -8,6 +9,9 @@ import { resolveDojoBySlug } from '../middlewares/dojo.middleware.js';
 import { uploadComprobanteMiddleware } from '../middlewares/upload.middleware.js';
 
 const router = Router();
+
+// Consulta pública en tiempo real del estado de verificación de un pago reportado
+router.get('/pagos/:id/estado', obtenerEstadoPagoPublico);
 
 // Datos públicos de pago del Dojo (Alias, CBU/CVU, Banco)
 router.get('/:slugDojo/info', resolveDojoBySlug, obtenerInfoPublicaDojo);

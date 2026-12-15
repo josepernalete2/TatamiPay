@@ -24,6 +24,14 @@ enum EstadoValidacionComprobante {
   DISCREPANCIA
 }
 
+enum EstadoVerificacionPago {
+  EN_VERIFICACION
+  VERIFICADO
+  ALERTA_NO_ENCONTRADO
+  ALERTA_DUPLICADO
+  RECHAZADO
+}
+
 enum RolUsuario {
   SUPERADMIN
   ADMIN_DOJO
@@ -34,10 +42,14 @@ model Dojo {
   nombre                   String
   slug                     String   @unique
   pais                     String   @default("VE")
+  nombreEncargado          String?
   moneda                   String   @default("USD")
   tasaBcv                  Decimal? @db.Decimal(12, 4)
   tasaEuro                 Decimal? @db.Decimal(12, 4)
   datosPagoMovil           String?  @db.Text
+  pagoMovilBanco           String?
+  pagoMovilTelefono        String?
+  pagoMovilCedula          String?
   identificadorFiscalLabel String   @default("Cédula / RIF")
   datosTransferenciaLabel  String   @default("Pago Móvil / Cuenta Bancaria")
   aliasCbu                 String
@@ -51,6 +63,7 @@ model Dojo {
   telefonoWhatsapp         String?
   cuotaMensualBase         Decimal  @db.Decimal(12, 2)
   diaVencimientoDefault    Int      @default(10)
+  onboardingCompletado     Boolean  @default(false)
   activo                   Boolean  @default(true)
   createdAt                DateTime @default(now())
 
@@ -101,15 +114,20 @@ model Alumno {
 }
 
 model Cuota {
-  id            String      @id @default(uuid())
-  dojoId        String
-  alumnoId      String
-  mes           Int
-  anio          Int
-  montoEsperado Decimal     @db.Decimal(12, 2)
-  estado        EstadoCuota @default(PENDIENTE)
-  fechaPago     DateTime?
-  createdAt     DateTime    @default(now())
+  id                 String                 @id @default(uuid())
+  dojoId             String
+  alumnoId           String
+  mes                Int
+  anio               Int
+  montoEsperado      Decimal                @db.Decimal(12, 2)
+  estado             EstadoCuota            @default(PENDIENTE)
+  estadoVerificacion EstadoVerificacionPago @default(EN_VERIFICACION)
+  referenciaBancaria String?
+  fechaLimiteReporte DateTime?
+  verificadoEn       DateTime?
+  motivoRechazo      String?
+  fechaPago          DateTime?
+  createdAt          DateTime               @default(now())
 
   dojo                 Dojo                 @relation(fields: [dojoId], references: [id], onDelete: Cascade)
   alumno               Alumno               @relation(fields: [alumnoId], references: [id], onDelete: Cascade)
@@ -118,6 +136,9 @@ model Cuota {
 
   @@unique([alumnoId, mes, anio])
   @@index([dojoId, mes, anio, estado])
+  @@index([dojoId, estadoVerificacion])
+  @@index([referenciaBancaria])
+  @@index([dojoId, referenciaBancaria])
 }
 
 model MovimientoBancario {
@@ -150,11 +171,16 @@ model ComprobanteAlumno {
   archivoUrl               String
   montoDetectado           Decimal                     @db.Decimal(12, 2)
   numeroOperacionDetectado String?
+  referenciaBancaria       String?
   fechaDetectada           DateTime?
+  fechaLimiteReporte       DateTime?
+  verificadoEn             DateTime?
+  motivoRechazo            String?
   remitenteDetectado       String?
   telefonoPagador          String?
   documentoPagador         String?
   estadoValidacion         EstadoValidacionComprobante @default(PENDIENTE_BANCO)
+  estadoVerificacion       EstadoVerificacionPago      @default(EN_VERIFICACION)
   createdAt                DateTime                    @default(now())
 
   dojo   Dojo   @relation(fields: [dojoId], references: [id], onDelete: Cascade)
@@ -162,5 +188,8 @@ model ComprobanteAlumno {
   cuota  Cuota  @relation(fields: [cuotaId], references: [id], onDelete: Cascade)
 
   @@index([dojoId, estadoValidacion])
+  @@index([dojoId, estadoVerificacion])
+  @@index([referenciaBancaria])
+  @@index([dojoId, referenciaBancaria])
   @@index([cuotaId])
 }

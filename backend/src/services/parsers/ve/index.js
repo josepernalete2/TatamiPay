@@ -1,0 +1,139 @@
+import {
+  extraerFechaAcreditacionUniversal,
+  extraerMontoCorreoUniversal,
+  extraerNumeroOperacionUniversal,
+  extraerRemitenteNombreUniversal,
+  generarReferenciaFallback,
+  limpiarTextoCorreo,
+} from '../common.js';
+
+export const CATALOGO_BANCOS_VE = [
+  { nombre: 'Banco de Venezuela (BDV)', regex: /\b(banco\s+de\s+venezuela|bdvenlinea|pagomovilbdv|\bbdv\b)\b/i },
+  { nombre: 'Banesco', regex: /\b(banesco|banesconline)\b/i },
+  { nombre: 'Banco Mercantil', regex: /\b(banco\s*mercantil|mercantil\s+en\s+l[ií]nea|\btpago\b|\bmercantil\b)\b/i },
+  { nombre: 'BBVA Provincial', regex: /\b(bbva\s*provincial|banco\s*provincial|provinet|\bprovincial\b)\b/i },
+  { nombre: 'Bancamiga', regex: /\b(bancamiga)\b/i },
+  { nombre: 'Banco Nacional de Crédito (BNC)', regex: /\b(banco\s+nacional\s+de\s+cr[eé]dito|bncnet|\bbnc\b)\b/i },
+  { nombre: 'Banplus', regex: /\b(banplus)\b/i },
+  { nombre: 'Banco Exterior', regex: /\b(banco\s*exterior|exterior\s+nexu)\b/i },
+  { nombre: 'Banco Bicentenario', regex: /\b(banco\s*bicentenario|\bbicentenario\b)\b/i },
+  { nombre: 'Banco del Tesoro', regex: /\b(banco\s+del\s+tesoro|\btesoro\b)\b/i },
+  { nombre: 'BFC (Banco Fondo Común)', regex: /\b(banco\s+fondo\s+com[uú]n|\bbfc\b)\b/i },
+  { nombre: 'Banco Caroní', regex: /\b(banco\s*caron[ií]|\bcaron[ií]\b)\b/i },
+  { nombre: 'Banco Activo', regex: /\b(banco\s*activo)\b/i },
+  { nombre: 'Bancaribe', regex: /\b(bancaribe)\b/i },
+  { nombre: '100% Banco', regex: /100%\s*banco/i },
+  { nombre: 'Banco Plaza', regex: /\b(banco\s*plaza)\b/i },
+  { nombre: 'Sofitasa', regex: /\b(sofitasa)\b/i },
+  { nombre: 'Mi Banco', regex: /\b(mi\s+banco)\b/i },
+  { nombre: 'DelSur', regex: /\b(delsur|banco\s+delsur)\b/i },
+  { nombre: 'Bancrecer', regex: /\b(bancrecer)\b/i },
+  { nombre: 'Zelle', regex: /\b(zelle|zellepay)\b|\bsent\s+you\s+\$[0-9]|\bZEL[A-Z0-9]{5,}\b/i },
+];
+
+export function detectarBancoVE(texto, metadata = {}) {
+  const fuente = `${metadata.remitenteEmail || ''} ${metadata.asunto || ''} ${texto}`.toLowerCase();
+  for (const banco of CATALOGO_BANCOS_VE) {
+    if (banco.regex.test(fuente)) {
+      return banco.nombre;
+    }
+  }
+  if (/\bpago\s*m[oó]vil\b/i.test(fuente)) {
+    return 'Pago Móvil Interbancario';
+  }
+  return 'Transferencia Bancaria VE';
+}
+
+export function extraerTelefonoPagoMovilVE(texto) {
+  if (!texto) return null;
+  const regexTelVe =
+    /(?:tel[eé]fono(?:\s+origen)?|celular|m[oó]vil|origen)?\s*[:#-]?\s*(?:\+?58[-\s.]?|0)(412|414|424|416|426)[-\s.]?(\d{3})[-\s.]?(\d{4})\b/i;
+  const match = texto.match(regexTelVe);
+  if (match) {
+    return `0${match[1]}-${match[2]}${match[3]}`;
+  }
+  return null;
+}
+
+export function extraerCedulaRifVE(texto) {
+  if (!texto) return null;
+  const regexVe =
+    /(?:c[eé]dula|ci|rif|documento|identificaci[oó]n|pagador|ordenante|origen)?\s*[:#-]?\s*\b([VEJPG])[-\s.]?(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})(?:[-\s.](\d))?\b/i;
+  const matchVe = texto.match(regexVe);
+  if (matchVe) {
+    const letra = matchVe[1].toUpperCase();
+    const cuerpo = matchVe[2].replace(/\D/g, '');
+    const digitoRif = matchVe[3];
+    if (cuerpo.length >= 5 && cuerpo.length <= 9) {
+      return digitoRif ? `${letra}-${cuerpo}-${digitoRif}` : `${letra}-${cuerpo}`;
+    }
+  }
+  return null;
+}
+
+export function detectarMonedaVE(texto = '', monedaFallback = 'USD') {
+  if (/\b(?:VES|Bol[ií]vares|Bs\.?\s*D?|Bs\.?\s*S?)\b|(?:^|\s)Bs\.?\s*[0-9]/i.test(texto)) {
+    return 'VES';
+  }
+  if (/\b(?:USD|US\$|U\$S|zelle|d[oó]lares)\b/i.test(texto)) {
+    return 'USD';
+  }
+  if (/\b(?:EUR|euros?)\b|€/i.test(texto)) {
+    return 'EUR';
+  }
+  if (/\b(?:ARS|AR\$|pesos\s+argentinos)\b/i.test(texto)) {
+    return 'ARS';
+  }
+  return monedaFallback || 'USD';
+}
+
+/**
+ * Parser especializado para Venezuela (Banesco, Mercantil/Tpago, BDV, Bancamiga, BBVA Provincial, BNC, Zelle).
+ * Devuelve el contrato estándar + metadatos de Pago Móvil (Cédula/RIF y teléfono origen).
+ */
+export function parsearCorreoVE(textoCorreo, metadata = {}) {
+  const textoLimpio = limpiarTextoCorreo(textoCorreo);
+  const textoCombinado = metadata.asunto ? `${metadata.asunto}\n${textoLimpio}` : textoLimpio;
+
+  const bancoOrigen = detectarBancoVE(textoCombinado, metadata);
+  const moneda = detectarMonedaVE(textoCombinado, metadata.moneda || 'USD');
+  const monto = extraerMontoCorreoUniversal(textoCombinado);
+  const documentoFiscal = extraerCedulaRifVE(textoCombinado);
+  const telefonoOrigen = extraerTelefonoPagoMovilVE(textoCombinado);
+  const titularOrigen = extraerRemitenteNombreUniversal(textoCombinado);
+  const fecha = extraerFechaAcreditacionUniversal(textoCombinado, metadata.fechaRecibido, 'VE');
+
+  const remitenteCuitCuil =
+    documentoFiscal && telefonoOrigen
+      ? `${documentoFiscal} · ${telefonoOrigen}`
+      : documentoFiscal || telefonoOrigen || null;
+
+  let referencia = extraerNumeroOperacionUniversal(textoCombinado);
+  let numeroOperacionAutogenerado = false;
+
+  if (!referencia) {
+    referencia = generarReferenciaFallback(textoLimpio);
+    numeroOperacionAutogenerado = true;
+  }
+
+  return {
+    // Contrato estándar obligatorio
+    monto,
+    moneda,
+    referencia,
+    fecha,
+    bancoOrigen,
+    titularOrigen,
+
+    // Compatibilidad con motor de identidad y campos históricos
+    numeroOperacion: referencia,
+    numeroOperacionAutogenerado,
+    remitenteNombre:
+      titularOrigen || (telefonoOrigen ? `Pago Móvil ${telefonoOrigen}` : 'Remitente sin identificar'),
+    remitenteCuitCuil,
+    documentoFiscal,
+    telefonoOrigen,
+    fechaAcreditacion: fecha,
+    textoLimpio,
+  };
+}
