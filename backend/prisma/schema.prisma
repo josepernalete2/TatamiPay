@@ -193,3 +193,17 @@ model ComprobanteAlumno {
   @@index([dojoId, referenciaBancaria])
   @@index([cuotaId])
 }
+
+model TasaCambio {
+  id            String   @id @default(uuid())
+  pais          String
+  codigo        String
+  nombre        String
+  valor         Decimal  @db.Decimal(14, 4)
+  monedaDestino String
+  fuente        String   @default("dolarapi")
+  actualizadoEn DateTime @updatedAt
+
+  @@unique([pais, codigo])
+  @@index([pais])
+}

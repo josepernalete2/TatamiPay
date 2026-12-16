@@ -1,7 +1,9 @@
 import prisma from '../lib/prisma.js';
+import { sincronizarTasas } from '../services/tasas.service.js';
 
 const INTERVALO_CRON_MS = 6 * 60 * 60 * 1000; // Cada 6 horas (100% gratis, sin servicios externos)
 const INTERVALO_VERIFICACION_MS = 10 * 60 * 1000; // Cada 10 minutos (timeout de pagos EN_VERIFICACION)
+const INTERVALO_TASAS_MS = 30 * 60 * 1000; // Cada 30 minutos (tasas VE y AR automáticas)
 const TIMEOUT_VERIFICACION_MINUTOS = 30;
 
 /**
@@ -187,13 +189,28 @@ export function iniciarCronMensual() {
     }
   };
 
+  const ejecutarSincronizacionTasas = async () => {
+    try {
+      const res = await sincronizarTasas();
+      console.log(
+        `💱 [Cron Tasas] ${res.totalActualizadas} tasa(s) actualizadas (VE/AR).${
+          res.errores.length ? ` Errores parciales: ${res.errores.length}` : ''
+        }`
+      );
+    } catch (err) {
+      console.error('⚠️  [Cron Tasas] Error al sincronizar tasas:', err.message);
+    }
+  };
+
   setTimeout(ejecutarSeguro, 4000).unref();
   setInterval(ejecutarSeguro, INTERVALO_CRON_MS).unref();
 
   setTimeout(ejecutarTimeoutVerificacion, 15000).unref();
   setInterval(ejecutarTimeoutVerificacion, INTERVALO_VERIFICACION_MS).unref();
 
+  setInterval(ejecutarSincronizacionTasas, INTERVALO_TASAS_MS).unref();
+
   console.log(
-    '🗓️  [Cron Mensual] Cuotas (cada 6h) y timeout anti-fraude de pagos (cada 10 min) activados.'
+    '🗓️  [Cron Mensual] Cuotas (cada 6h), timeout pagos (cada 10 min) y tasas VE/AR (cada 30 min) activados.'
   );
 }

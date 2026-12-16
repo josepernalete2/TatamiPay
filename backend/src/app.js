@@ -7,6 +7,7 @@ import authRoutes from './routes/auth.routes.js';
 import dojosRoutes from './routes/dojos.routes.js';
 import publicRoutes from './routes/public.routes.js';
 import superadminRoutes from './routes/superadmin.routes.js';
+import tasasRoutes from './routes/tasas.routes.js';
 import webhooksRoutes from './routes/webhooks.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -56,6 +57,7 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/superadmin', superadminRoutes);
 app.use('/api/webhooks', webhooksRoutes);
+app.use('/api/tasas', tasasRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/dojos', dojosRoutes);
 

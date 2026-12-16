@@ -5,23 +5,43 @@ import {
   parsearNotificacionBancariaUniversal,
   verificarReportePagoAlumno,
 } from '../services/conciliacion.service.js';
+import {
+  calcularConversionConTasas,
+  obtenerTasasPorPais,
+} from '../services/tasas.service.js';
 
 /**
  * GET /api/public/:slugDojo/info
- * Devuelve los datos públicos de pago del Dojo adaptados a su país y moneda.
+ * Devuelve los datos públicos de pago del Dojo adaptados a su país y moneda,
+ * incluyendo las tasas automáticas vigentes (`montoLocalCalculado` y `tasaAplicada`).
  */
 export async function obtenerInfoPublicaDojo(req, res) {
   const { dojo } = req;
+  const pais = dojo.pais === 'AR' ? 'AR' : 'VE';
+
+  let tasasPais = [];
+  try {
+    const resTasas = await obtenerTasasPorPais(pais);
+    tasasPais = resTasas.tasas || [];
+  } catch {
+    tasasPais = [];
+  }
+
+  const tasaUsdAuto = tasasPais.find((t) => t.codigo === 'USD_BCV')?.valor ?? null;
+  const tasaEurAuto = tasasPais.find((t) => t.codigo === 'EUR_BCV')?.valor ?? null;
+  const conversionBase = calcularConversionConTasas(Number(dojo.cuotaMensualBase), dojo, tasasPais);
+
   return res.json({
     ok: true,
     dojo: {
       nombre: dojo.nombre,
       slug: dojo.slug,
-      pais: dojo.pais === 'AR' ? 'AR' : 'VE',
+      pais,
       moneda: dojo.moneda,
-      tasaBcv: dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : null,
+      tasaBcv:
+        dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : tasaUsdAuto,
       tasaEuro:
-        dojo.tasaEuro !== null && dojo.tasaEuro !== undefined ? Number(dojo.tasaEuro) : null,
+        dojo.tasaEuro !== null && dojo.tasaEuro !== undefined ? Number(dojo.tasaEuro) : tasaEurAuto,
       datosPagoMovil: dojo.datosPagoMovil,
       identificadorFiscalLabel: dojo.identificadorFiscalLabel,
       datosTransferenciaLabel: dojo.datosTransferenciaLabel,
@@ -30,8 +50,11 @@ export async function obtenerInfoPublicaDojo(req, res) {
       bancoPrincipal: dojo.bancoPrincipal,
       telefonoWhatsapp: dojo.telefonoWhatsapp,
       cuotaMensualBase: Number(dojo.cuotaMensualBase),
+      montoLocalCalculado: conversionBase.montoLocalCalculado,
+      tasaAplicada: conversionBase.tasaAplicada,
       diaVencimientoDefault: dojo.diaVencimientoDefault,
     },
+    tasasDisponibles: tasasPais,
   });
 }
 
@@ -58,24 +81,28 @@ export async function buscarAlumnoPublico(req, res, next) {
     const mesActual = ahora.getMonth() + 1;
     const anioActual = ahora.getFullYear();
 
-    const alumnos = await prisma.alumno.findMany({
-      where: {
-        dojoId: dojo.id,
-        activo: true,
-        OR: [
-          { dni: { contains: docNormalizado, mode: 'insensitive' } },
-          ...(soloNumeros.length >= 4 ? [{ dni: { contains: soloNumeros } }] : []),
-          { nombreCompleto: { contains: queryRaw, mode: 'insensitive' } },
-        ],
-      },
-      include: {
-        cuotas: {
-          orderBy: [{ anio: 'desc' }, { mes: 'desc' }],
-          take: 6,
+    const [alumnos, resTasas] = await Promise.all([
+      prisma.alumno.findMany({
+        where: {
+          dojoId: dojo.id,
+          activo: true,
+          OR: [
+            { dni: { contains: docNormalizado, mode: 'insensitive' } },
+            ...(soloNumeros.length >= 4 ? [{ dni: { contains: soloNumeros } }] : []),
+            { nombreCompleto: { contains: queryRaw, mode: 'insensitive' } },
+          ],
         },
-      },
-      take: 10,
-    });
+        include: {
+          cuotas: {
+            orderBy: [{ anio: 'desc' }, { mes: 'desc' }],
+            take: 6,
+          },
+        },
+        take: 10,
+      }),
+      obtenerTasasPorPais(dojo.pais === 'AR' ? 'AR' : 'VE').catch(() => ({ tasas: [] })),
+    ]);
+    const tasasPais = resTasas.tasas || [];
 
     return res.json({
       ok: true,
@@ -89,6 +116,10 @@ export async function buscarAlumnoPublico(req, res, next) {
           al.cuotas[0] ||
           null;
 
+        const convActual = cuotaActual
+          ? calcularConversionConTasas(Number(cuotaActual.montoEsperado), dojo, tasasPais)
+          : null;
+
         return {
           id: al.id,
           nombreCompleto: al.nombreCompleto,
@@ -100,17 +131,24 @@ export async function buscarAlumnoPublico(req, res, next) {
                 mes: cuotaActual.mes,
                 anio: cuotaActual.anio,
                 montoEsperado: Number(cuotaActual.montoEsperado),
+                montoLocalCalculado: convActual?.montoLocalCalculado ?? null,
+                tasaAplicada: convActual?.tasaAplicada ?? null,
                 estado: cuotaActual.estado,
                 fechaPago: cuotaActual.fechaPago,
               }
             : null,
-          cuotasPendientes: cuotasPendientes.map((c) => ({
-            id: c.id,
-            mes: c.mes,
-            anio: c.anio,
-            montoEsperado: Number(c.montoEsperado),
-            estado: c.estado,
-          })),
+          cuotasPendientes: cuotasPendientes.map((c) => {
+            const conv = calcularConversionConTasas(Number(c.montoEsperado), dojo, tasasPais);
+            return {
+              id: c.id,
+              mes: c.mes,
+              anio: c.anio,
+              montoEsperado: Number(c.montoEsperado),
+              montoLocalCalculado: conv.montoLocalCalculado,
+              tasaAplicada: conv.tasaAplicada,
+              estado: c.estado,
+            };
+          }),
         };
       }),
     });

@@ -9,6 +9,57 @@ const INTERVALO_REVISION_GLOBAL_MS = 60 * 1000;
 const INTERVALO_REVISION_DOJOS_MS = 90 * 1000;
 const REINTENTO_CONEXION_MS = 30 * 1000;
 
+// Registro en memoria de dojos pausados por error de autenticación (evita bucles infinitos en logs)
+// Se reactiva automáticamente en cuanto cambien `imapHost`, `imapUser` o `imapPassEncrypted` en BD.
+const dojosImapPausadosPorAuth = new Map();
+
+function esErrorAutenticacionImap(err) {
+  if (!err) return false;
+  if (err.authenticationFailed === true) return true;
+  const texto = `${err.responseText || ''} ${err.message || ''} ${err.code || ''}`;
+  return /command failed|invalid credentials|authentication failed|application-specific password|login failed|bad credentials|web login required/i.test(
+    texto
+  );
+}
+
+function esModoReenvioAMaestro(dojo, correoMaestroEnv = '') {
+  const emailRec = String(dojo?.emailReceptor || '').trim().toLowerCase();
+  const imapUsr = String(dojo?.imapUser || '').trim().toLowerCase();
+  const maestro = String(correoMaestroEnv || '').trim().toLowerCase();
+
+  // Si usa dirección de reenvío genérica de TatamiPay (ej. pagos+slug@tatamipay.app)
+  if (emailRec.endsWith('@tatamipay.app')) {
+    return true;
+  }
+
+  if (!maestro || !maestro.includes('@')) return false;
+  const [maestroLocal, maestroDominio] = maestro.split('@');
+
+  const coincideConMaestro = (dir) => {
+    if (!dir) return false;
+    if (dir === maestro) return true;
+    // Ej: tatamipay.pagos+slug@gmail.com cuando el maestro es tatamipay.pagos@gmail.com
+    return dir.startsWith(`${maestroLocal}+`) && dir.endsWith(`@${maestroDominio}`);
+  };
+
+  return coincideConMaestro(emailRec) || coincideConMaestro(imapUsr);
+}
+
+/**
+ * Determina si un dojo debe abrir su propia conexión IMAP individual:
+ * requiere `imapHost`, `imapUser` e `imapPassEncrypted` válidos y NO estar en modo reenvío al IMAP Maestro.
+ */
+export function debeUsarImapIndividual(dojo, correoMaestroEnv = process.env.IMAP_USER || '') {
+  if (!dojo) return false;
+  const host = String(dojo.imapHost || '').trim();
+  const user = String(dojo.imapUser || '').trim();
+  const passEnc = String(dojo.imapPassEncrypted || '').trim();
+
+  if (!host || !user || !passEnc) return false;
+  if (esModoReenvioAMaestro(dojo, correoMaestroEnv)) return false;
+  return true;
+}
+
 /**
  * Extrae todas las direcciones destinatarias de un correo parseado (incluyendo headers de reenvío).
  */
@@ -218,16 +269,23 @@ export async function probarConexionImap({ host = 'imap.gmail.com', port = 993, 
  * Revisa los mensajes no leídos (`UNSEEN`) de la bandeja propia de un Dojo específico.
  * Solo marca como leído si el correo contenía una notificación bancaria válida, para no tocar correos personales del dueño.
  */
-async function revisarBuzonPropioDeDojo(dojo) {
+async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
+  if (!debeUsarImapIndividual(dojo, correoMaestroEnv)) return;
+
+  const huellaCredenciales = `${dojo.imapHost}|${dojo.imapUser}|${dojo.imapPassEncrypted}`;
+  if (dojosImapPausadosPorAuth.get(dojo.id) === huellaCredenciales) {
+    return;
+  }
+
   const passwordReal = decryptSecret(dojo.imapPassEncrypted);
-  if (!dojo.imapUser || !passwordReal) return;
+  if (!passwordReal) return;
 
   const client = new ImapFlow({
-    host: (dojo.imapHost || 'imap.gmail.com').trim(),
+    host: String(dojo.imapHost).trim(),
     port: dojo.imapPort || 993,
     secure: true,
     auth: {
-      user: dojo.imapUser.trim(),
+      user: String(dojo.imapUser).trim(),
       pass: passwordReal,
     },
     logger: false,
@@ -241,6 +299,8 @@ async function revisarBuzonPropioDeDojo(dojo) {
   let lock;
   try {
     await client.connect();
+    // Si conectó bien, limpiar cualquier pausa previa
+    dojosImapPausadosPorAuth.delete(dojo.id);
     lock = await client.getMailboxLock('INBOX');
 
     // Revisar solo correos no leídos de los últimos 3 días para rapidez y seguridad
@@ -281,7 +341,14 @@ async function revisarBuzonPropioDeDojo(dojo) {
       }
     }
   } catch (errConn) {
-    console.warn(`⚠️  [IMAP Dojo "${dojo.slug}"] Sin conexión temporal: ${errConn.message}`);
+    if (esErrorAutenticacionImap(errConn)) {
+      dojosImapPausadosPorAuth.set(dojo.id, huellaCredenciales);
+      console.warn(
+        `⚠️  [IMAP Dojo "${dojo.slug}"] Error de autenticación en ${dojo.imapUser}. Revisá la Contraseña de Aplicación (16 letras) en Ajustes o usá el reenvío al correo maestro. Se pausan los reintentos automáticos hasta que actualices las credenciales.`
+      );
+    } else {
+      console.warn(`⚠️  [IMAP Dojo "${dojo.slug}"] Sin conexión temporal: ${errConn.message}`);
+    }
   } finally {
     if (lock) lock.release();
     try {
@@ -353,7 +420,10 @@ async function revisarCorreosNoLeidosBuzonMaestro(client) {
  * 2. Opcionalmente escucha el buzón maestro `.env` (`IMAP_USER` + `IMAP_PASS`) si está configurado.
  */
 export function iniciarImapListener() {
-  // 1. Ciclo automático de correos propios configurados por cada Dojo (100% gratis)
+  const imapUser = (process.env.IMAP_USER || '').trim();
+  const imapPass = (process.env.IMAP_PASS || '').trim();
+
+  // 1. Ciclo automático de correos propios configurados por cada Dojo (solo si NO usan reenvío al maestro)
   let revisandoDojos = false;
   const cicloDojosPropios = async () => {
     if (revisandoDojos) return;
@@ -362,12 +432,13 @@ export function iniciarImapListener() {
       const dojosConImap = await prisma.dojo.findMany({
         where: {
           activo: true,
+          imapHost: { not: null },
           imapUser: { not: null },
           imapPassEncrypted: { not: null },
         },
       });
       for (const dojo of dojosConImap) {
-        await revisarBuzonPropioDeDojo(dojo);
+        await revisarBuzonPropioDeDojo(dojo, imapUser);
       }
     } catch (err) {
       console.error('⚠️  [IMAP Dojos] Error en barrido:', err.message);
@@ -380,9 +451,6 @@ export function iniciarImapListener() {
   setInterval(cicloDojosPropios, INTERVALO_REVISION_DOJOS_MS).unref();
 
   // 2. Buzón maestro opcional desde .env
-  const imapUser = (process.env.IMAP_USER || '').trim();
-  const imapPass = (process.env.IMAP_PASS || '').trim();
-
   if (!imapUser || !imapPass) {
     console.log(
       '📨 [IMAP] Modo gratuito por Dojo activo (cada academia puede conectar su propio Gmail/Outlook desde Ajustes).'
@@ -396,6 +464,7 @@ export function iniciarImapListener() {
 
   let procesandoCola = false;
   let timerRevision = null;
+  let maestroPausadoPorAuth = false;
 
   const ejecutarBarridoMaestro = async (client) => {
     if (procesandoCola || !client?.usable) return;
@@ -408,6 +477,8 @@ export function iniciarImapListener() {
   };
 
   const conectarMaestro = async () => {
+    if (maestroPausadoPorAuth) return;
+
     const client = new ImapFlow({
       host: imapHost,
       port: imapPort,
@@ -416,10 +487,16 @@ export function iniciarImapListener() {
       logger: false,
     });
 
-    client.on('error', (err) => console.error('⚠️  [IMAP Maestro]:', err.message));
+    client.on('error', (err) => {
+      if (!esErrorAutenticacionImap(err)) {
+        console.error('⚠️  [IMAP Maestro]:', err.message);
+      }
+    });
     client.on('close', () => {
       if (timerRevision) clearInterval(timerRevision);
-      setTimeout(conectarMaestro, REINTENTO_CONEXION_MS);
+      if (!maestroPausadoPorAuth) {
+        setTimeout(conectarMaestro, REINTENTO_CONEXION_MS).unref();
+      }
     });
 
     try {
@@ -427,10 +504,21 @@ export function iniciarImapListener() {
       console.log(`📨 [IMAP Maestro] Conectado a ${imapHost}:${imapPort} (${imapUser})`);
       await ejecutarBarridoMaestro(client);
       client.on('exists', () => ejecutarBarridoMaestro(client));
-      timerRevision = setInterval(() => ejecutarBarridoMaestro(client), INTERVALO_REVISION_GLOBAL_MS);
+      timerRevision = setInterval(
+        () => ejecutarBarridoMaestro(client),
+        INTERVALO_REVISION_GLOBAL_MS
+      );
+      timerRevision.unref();
     } catch (err) {
-      console.error(`❌ [IMAP Maestro] Error: ${err.message}. Reintentando...`);
-      setTimeout(conectarMaestro, REINTENTO_CONEXION_MS);
+      if (esErrorAutenticacionImap(err)) {
+        maestroPausadoPorAuth = true;
+        console.error(
+          `❌ [IMAP Maestro] Credenciales rechazadas para ${imapUser}. Revisá la Contraseña de Aplicación (IMAP_PASS) en .env. Se detienen los reintentos para no saturar los logs.`
+        );
+      } else {
+        console.error(`❌ [IMAP Maestro] Error: ${err.message}. Reintentando...`);
+        setTimeout(conectarMaestro, REINTENTO_CONEXION_MS).unref();
+      }
     }
   };
 

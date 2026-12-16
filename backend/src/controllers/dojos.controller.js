@@ -9,6 +9,10 @@ import {
   pagoVerificado,
   recordatorioCobro,
 } from '../utils/whatsappTemplates.js';
+import {
+  calcularConversionConTasas,
+  obtenerTasasPorPais,
+} from '../services/tasas.service.js';
 
 /**
  * GET /api/dojos/:slugDojo/dashboard
@@ -29,7 +33,7 @@ export async function obtenerDashboardDojo(req, res, next) {
       });
     }
 
-    const [alumnos, ultimoMovimiento] = await Promise.all([
+    const [alumnos, ultimoMovimiento, resTasas] = await Promise.all([
       prisma.alumno.findMany({
         where: {
           dojoId: dojo.id,
@@ -57,7 +61,9 @@ export async function obtenerDashboardDojo(req, res, next) {
         orderBy: { fechaAcreditacion: 'desc' },
         select: { fechaAcreditacion: true, createdAt: true },
       }),
+      obtenerTasasPorPais(dojo.pais === 'AR' ? 'AR' : 'VE').catch(() => ({ tasas: [] })),
     ]);
+    const tasasPais = resTasas.tasas || [];
 
     let totalRecaudado = 0;
     let totalPendiente = 0;
@@ -94,6 +100,9 @@ export async function obtenerDashboardDojo(req, res, next) {
 
       const ultimoComprobante = cuotaMes?.comprobantes?.[0] || null;
       const movimientoConciliado = cuotaMes?.movimientosBancarios?.[0] || null;
+      const conversionCuota = cuotaMes
+        ? calcularConversionConTasas(montoCuota, dojo, tasasPais)
+        : null;
 
       return {
         id: alumno.id,
@@ -111,6 +120,8 @@ export async function obtenerDashboardDojo(req, res, next) {
               mes: cuotaMes.mes,
               anio: cuotaMes.anio,
               montoEsperado: montoCuota,
+              montoLocalCalculado: conversionCuota?.montoLocalCalculado ?? null,
+              tasaAplicada: conversionCuota?.tasaAplicada ?? null,
               estado: estadoCuota,
               estadoVerificacion: cuotaMes.estadoVerificacion,
               referenciaBancaria:
@@ -155,6 +166,9 @@ export async function obtenerDashboardDojo(req, res, next) {
     const imapPropioActivo = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
     const imapMaestroActivo = Boolean(imapUserEnv && imapPassEnv);
 
+    const tasaUsdAuto = tasasPais.find((t) => t.codigo === 'USD_BCV')?.valor ?? null;
+    const tasaEurAuto = tasasPais.find((t) => t.codigo === 'EUR_BCV')?.valor ?? null;
+
     return res.json({
       ok: true,
       dojo: {
@@ -163,9 +177,12 @@ export async function obtenerDashboardDojo(req, res, next) {
         slug: dojo.slug,
         pais: dojo.pais === 'AR' ? 'AR' : 'VE',
         moneda: dojo.moneda,
-        tasaBcv: dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : null,
+        tasaBcv:
+          dojo.tasaBcv !== null && dojo.tasaBcv !== undefined ? Number(dojo.tasaBcv) : tasaUsdAuto,
         tasaEuro:
-          dojo.tasaEuro !== null && dojo.tasaEuro !== undefined ? Number(dojo.tasaEuro) : null,
+          dojo.tasaEuro !== null && dojo.tasaEuro !== undefined
+            ? Number(dojo.tasaEuro)
+            : tasaEurAuto,
         datosPagoMovil: dojo.datosPagoMovil,
         identificadorFiscalLabel: dojo.identificadorFiscalLabel,
         datosTransferenciaLabel: dojo.datosTransferenciaLabel,
@@ -795,25 +812,29 @@ export async function obtenerDashboardResumido(req, res, next) {
       });
     }
 
-    const alumnos = await prisma.alumno.findMany({
-      where: { dojoId: dojo.id, activo: true },
-      include: {
-        cuotas: {
-          where: { mes, anio },
-          include: {
-            comprobantes: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-            },
-            movimientosBancarios: {
-              orderBy: { fechaAcreditacion: 'desc' },
-              take: 1,
+    const [alumnos, resTasas] = await Promise.all([
+      prisma.alumno.findMany({
+        where: { dojoId: dojo.id, activo: true },
+        include: {
+          cuotas: {
+            where: { mes, anio },
+            include: {
+              comprobantes: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+              },
+              movimientosBancarios: {
+                orderBy: { fechaAcreditacion: 'desc' },
+                take: 1,
+              },
             },
           },
         },
-      },
-      orderBy: { nombreCompleto: 'asc' },
-    });
+        orderBy: { nombreCompleto: 'asc' },
+      }),
+      obtenerTasasPorPais(dojo.pais === 'AR' ? 'AR' : 'VE').catch(() => ({ tasas: [] })),
+    ]);
+    const tasasPais = resTasas.tasas || [];
 
     const alertas = [];
     const porCobrar = [];
@@ -824,6 +845,7 @@ export async function obtenerDashboardResumido(req, res, next) {
       const comp = cuota?.comprobantes?.[0] || null;
       const mov = cuota?.movimientosBancarios?.[0] || null;
       const monto = cuota ? Number(cuota.montoEsperado) : Number(dojo.cuotaMensualBase);
+      const conversion = calcularConversionConTasas(monto, dojo, tasasPais);
 
       const estadoVerif =
         comp?.estadoVerificacion || cuota?.estadoVerificacion || 'EN_VERIFICACION';
@@ -843,6 +865,8 @@ export async function obtenerDashboardResumido(req, res, next) {
         comprobanteId: comp?.id || null,
         monto,
         moneda: dojo.moneda,
+        montoLocalCalculado: conversion.montoLocalCalculado,
+        tasaAplicada: conversion.tasaAplicada,
         estadoCuota: cuota?.estado || 'PENDIENTE',
         estadoVerificacion: estadoVerif,
         referenciaBancaria: referencia,
