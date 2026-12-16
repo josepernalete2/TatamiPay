@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
@@ -11,9 +11,15 @@ import PortalAlumnoPage from './pages/PortalAlumnoPage.jsx';
 
 function RedirectAdminIndex() {
   const { usuario } = useAuth();
+  const location = useLocation();
   if (!usuario) return <Navigate to="/login" replace />;
   if (usuario.rol === 'SUPERADMIN') return <Navigate to="/superadmin" replace />;
-  return <Navigate to={`/admin/${usuario.dojo?.slug || 'mi-dojo'}`} replace />;
+  return (
+    <Navigate
+      to={`/admin/${usuario.dojo?.slug || 'mi-dojo'}${location.search || ''}`}
+      replace
+    />
+  );
 }
 
 export default function App() {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -26,6 +26,7 @@ import ConfiguracionDojoTab from '../components/admin/ConfiguracionDojoTab.jsx';
 
 export default function AdminDojoPage() {
   const { slugDojo = 'mi-dojo' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
 
   const [seccionActiva, setSeccionActiva] = useState('SOLVENCIA');
@@ -76,6 +77,35 @@ export default function AdminDojoPage() {
   useEffect(() => {
     cargarTodo();
   }, [cargarTodo]);
+
+  // Detectar retorno desde Google OAuth (?tab=configuracion&gmail=ok|error)
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const gmailParam = searchParams.get('gmail');
+    if (!tabParam && !gmailParam) return;
+
+    if (tabParam === 'configuracion' || gmailParam) {
+      setSeccionActiva('AJUSTES');
+      setPasoWizardInicial(3);
+    }
+
+    if (gmailParam === 'ok') {
+      showToast({
+        type: 'success',
+        title: '¡Tu correo quedó conectado!',
+        message: 'Ya verificaremos tus pagos automáticamente.',
+      });
+      cargarTodo({ silencioso: true });
+    } else if (gmailParam === 'error') {
+      showToast({
+        type: 'error',
+        title: 'No se pudo conectar tu cuenta de Google',
+        message: 'Intentá nuevamente desde el paso 3 de configuración.',
+      });
+    }
+
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, showToast, cargarTodo]);
 
   const dojo = dashboard?.dojo;
   const resumen = dashboard?.resumen;

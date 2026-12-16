@@ -167,6 +167,26 @@ export const api = {
     });
   },
 
+  // Conexión en 1 clic con Google OAuth 2.0 + Gmail API
+  getGmailAuthUrl(slugDojo) {
+    const qs = slugDojo ? `?slugDojo=${encodeURIComponent(slugDojo)}` : '';
+    return request(`/api/dojos/gmail/auth-url${qs}`);
+  },
+
+  desconectarGmail(slugDojo) {
+    return request('/api/dojos/gmail/desconectar', {
+      method: 'POST',
+      body: slugDojo ? { slugDojo } : {},
+    });
+  },
+
+  sincronizarGmailAhora(slugDojo) {
+    return request('/api/dojos/gmail/sincronizar-ahora', {
+      method: 'POST',
+      body: slugDojo ? { slugDojo } : {},
+    });
+  },
+
   probarConexionImap(slugDojo, payload) {
     return request(`/api/dojos/${slugDojo}/probar-imap`, {
       method: 'POST',

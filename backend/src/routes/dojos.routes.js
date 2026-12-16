@@ -8,20 +8,30 @@ import {
 } from '../controllers/alumnos.controller.js';
 import {
   actualizarConfiguracionDojo,
+  callbackGmailOAuth,
+  desconectarGmailDojo,
   ejecutarConciliacionManual,
   listarMovimientosYAlertas,
   obtenerDashboardDojo,
   obtenerDashboardResumido,
+  obtenerGmailAuthUrl,
   probarConexionConfiguracionDojo,
   probarConexionImapDojo,
   rechazarPagoDojo,
   registrarPagoManualEfectivo,
   sincronizarCuotasDojo,
+  sincronizarGmailAhoraDojo,
 } from '../controllers/dojos.controller.js';
 import { requireAuth, requireDojoAccess } from '../middlewares/auth.middleware.js';
 import { resolveDojoBySlug } from '../middlewares/dojo.middleware.js';
 
 const router = Router();
+
+// Rutas Google OAuth 2.0 + Gmail API (registradas antes de /:slugDojo)
+router.get('/gmail/callback', callbackGmailOAuth);
+router.get('/gmail/auth-url', requireAuth, obtenerGmailAuthUrl);
+router.post('/gmail/desconectar', requireAuth, desconectarGmailDojo);
+router.post('/gmail/sincronizar-ahora', requireAuth, sincronizarGmailAhoraDojo);
 
 // Todas las rutas de administración exigen JWT válido y aislamiento estricto por :slugDojo
 router.use('/:slugDojo', requireAuth, resolveDojoBySlug, requireDojoAccess);

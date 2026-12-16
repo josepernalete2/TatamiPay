@@ -13,6 +13,13 @@ import {
   calcularConversionConTasas,
   obtenerTasasPorPais,
 } from '../services/tasas.service.js';
+import {
+  desconectarGmail,
+  esGoogleOAuthConfigurado,
+  generarUrlAutorizacion,
+  procesarCallback,
+  sincronizarCorreosGmail,
+} from '../services/gmailOAuth.service.js';
 
 /**
  * GET /api/dojos/:slugDojo/dashboard
@@ -163,6 +170,7 @@ export async function obtenerDashboardDojo(req, res, next) {
 
     const imapUserEnv = (process.env.IMAP_USER || '').trim();
     const imapPassEnv = (process.env.IMAP_PASS || '').trim();
+    const gmailActivo = Boolean(dojo.gmailConectado);
     const imapPropioActivo = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
     const imapMaestroActivo = Boolean(imapUserEnv && imapPassEnv);
 
@@ -202,15 +210,25 @@ export async function obtenerDashboardDojo(req, res, next) {
         imapHost: dojo.imapHost || null,
         imapPort: dojo.imapPort || 993,
         imapUser: dojo.imapUser || null,
+        gmailConectado: gmailActivo,
+        gmailEmail: dojo.gmailEmail || null,
+        gmailUltimoChequeo: dojo.gmailUltimoChequeo || null,
+        googleOAuthDisponible: esGoogleOAuthConfigurado(),
       },
       estadoAutomatizacion: {
-        buzonActivo: imapPropioActivo || imapMaestroActivo,
-        tipoConexion: imapPropioActivo
-          ? 'CORREO_PROPIO_DOJO'
-          : imapMaestroActivo
-            ? 'BUZON_MAESTRO'
-            : 'MANUAL',
-        correoConectado: imapPropioActivo ? dojo.imapUser : imapUserEnv || null,
+        buzonActivo: gmailActivo || imapPropioActivo || imapMaestroActivo,
+        tipoConexion: gmailActivo
+          ? 'GMAIL_OAUTH'
+          : imapPropioActivo
+            ? 'CORREO_PROPIO_DOJO'
+            : imapMaestroActivo
+              ? 'BUZON_MAESTRO'
+              : 'MANUAL',
+        correoConectado: gmailActivo
+          ? dojo.gmailEmail
+          : imapPropioActivo
+            ? dojo.imapUser
+            : imapUserEnv || null,
         correoMaestro: imapUserEnv || null,
         ultimoMovimientoRecibido:
           ultimoMovimiento?.fechaAcreditacion || ultimoMovimiento?.createdAt || null,
@@ -1110,7 +1128,8 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
         : 'Todavía no cargaste tu número de WhatsApp para recibir avisos y enviar recordatorios.',
     });
 
-    // 4. Correo de alertas bancarias (IMAP propio o buzón maestro)
+    // 4. Correo de alertas bancarias (Gmail OAuth, IMAP propio o buzón maestro)
+    const gmailOAuthConectado = Boolean(dojo.gmailConectado && dojo.gmailEmail);
     const imapPropioConfigurado = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
     const imapMaestroConfigurado = Boolean(
       (process.env.IMAP_USER || '').trim() && (process.env.IMAP_PASS || '').trim()
@@ -1118,7 +1137,10 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
     let correoOk = false;
     let mensajeCorreo = '';
 
-    if (imapPropioConfigurado) {
+    if (gmailOAuthConectado) {
+      correoOk = true;
+      mensajeCorreo = `Cuenta de Google conectada (${dojo.gmailEmail}). TatamiPay lee tus avisos bancarios automáticamente cada 2 minutos.`;
+    } else if (imapPropioConfigurado) {
       const probarEnVivo = req.body?.verificarImapEnVivo !== false;
       if (probarEnVivo) {
         try {
@@ -1174,6 +1196,106 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
             .map((p) => p.titulo)
             .join(', ')}.`,
       checks,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function resolverDojoIdDesdeRequest(req) {
+  if (req.usuario?.rol === 'ADMIN_DOJO' && req.usuario?.dojoId) {
+    return req.usuario.dojoId;
+  }
+  const dojoIdParam = req.query?.dojoId || req.body?.dojoId;
+  if (dojoIdParam) return String(dojoIdParam);
+
+  const slugParam = req.query?.slugDojo || req.body?.slugDojo;
+  if (slugParam) {
+    const dojo = await prisma.dojo.findUnique({ where: { slug: String(slugParam) } });
+    if (dojo) return dojo.id;
+  }
+  return null;
+}
+
+/**
+ * GET /api/dojos/gmail/auth-url
+ * Genera la URL de autorización de Google OAuth 2.0 para el dojo autenticado.
+ */
+export async function obtenerGmailAuthUrl(req, res, next) {
+  try {
+    const dojoId = await resolverDojoIdDesdeRequest(req);
+    if (!dojoId) {
+      return res.status(400).json({
+        ok: false,
+        error: 'No se pudo identificar el dojo para conectar Google.',
+      });
+    }
+    const url = generarUrlAutorizacion(dojoId);
+    return res.json({ ok: true, url });
+  } catch (error) {
+    return res.status(400).json({ ok: false, error: error.message });
+  }
+}
+
+/**
+ * GET /api/dojos/gmail/callback
+ * Callback público de Google OAuth 2.0 (valida `state` firmado) y redirige al frontend.
+ */
+export async function callbackGmailOAuth(req, res) {
+  const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+  const { code, state, error } = req.query || {};
+
+  if (error || !code || !state) {
+    return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=error`);
+  }
+
+  try {
+    await procesarCallback(String(code), String(state));
+    return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=ok`);
+  } catch (err) {
+    console.warn('⚠️  [Gmail OAuth Callback] Error:', err.message);
+    return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=error`);
+  }
+}
+
+/**
+ * POST /api/dojos/gmail/desconectar
+ * Desconecta la cuenta de Google del dojo autenticado.
+ */
+export async function desconectarGmailDojo(req, res, next) {
+  try {
+    const dojoId = await resolverDojoIdDesdeRequest(req);
+    if (!dojoId) {
+      return res.status(400).json({ ok: false, error: 'No se pudo identificar el dojo.' });
+    }
+    await desconectarGmail(dojoId);
+    return res.json({
+      ok: true,
+      mensaje: 'Cuenta de Google desconectada correctamente.',
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/gmail/sincronizar-ahora
+ * Dispara una lectura inmediata de correos bancarios por Gmail API para el dojo autenticado.
+ */
+export async function sincronizarGmailAhoraDojo(req, res, next) {
+  try {
+    const dojoId = await resolverDojoIdDesdeRequest(req);
+    if (!dojoId) {
+      return res.status(400).json({ ok: false, error: 'No se pudo identificar el dojo.' });
+    }
+    const resultado = await sincronizarCorreosGmail(dojoId);
+    return res.json({
+      ok: true,
+      mensaje:
+        resultado.correosProcesados > 0
+          ? `Se procesaron ${resultado.correosProcesados} correo(s) bancario(s) nuevo(s).`
+          : 'No se encontraron correos bancarios nuevos por el momento.',
+      ...resultado,
     });
   } catch (error) {
     return next(error);

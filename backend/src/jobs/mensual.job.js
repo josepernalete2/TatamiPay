@@ -1,9 +1,14 @@
 import prisma from '../lib/prisma.js';
 import { sincronizarTasas } from '../services/tasas.service.js';
+import {
+  esGoogleOAuthConfigurado,
+  sincronizarCorreosGmail,
+} from '../services/gmailOAuth.service.js';
 
 const INTERVALO_CRON_MS = 6 * 60 * 60 * 1000; // Cada 6 horas (100% gratis, sin servicios externos)
 const INTERVALO_VERIFICACION_MS = 10 * 60 * 1000; // Cada 10 minutos (timeout de pagos EN_VERIFICACION)
 const INTERVALO_TASAS_MS = 30 * 60 * 1000; // Cada 30 minutos (tasas VE y AR automáticas)
+const INTERVALO_GMAIL_MS = 2 * 60 * 1000; // Cada 2 minutos (Gmail API OAuth)
 const TIMEOUT_VERIFICACION_MINUTOS = 30;
 
 /**
@@ -202,6 +207,19 @@ export function iniciarCronMensual() {
     }
   };
 
+  const ejecutarSincronizacionGmail = async () => {
+    try {
+      const res = await sincronizarCorreosGmail();
+      if (res.correosProcesados > 0 || res.cuotasConciliadas > 0) {
+        console.log(
+          `📧 [Cron Gmail] Dojos: ${res.dojosRevisados} | Correos nuevos: ${res.correosProcesados} | Cuotas conciliadas: ${res.cuotasConciliadas}`
+        );
+      }
+    } catch (err) {
+      console.error('⚠️  [Cron Gmail] Error en barrido Gmail API:', err.message);
+    }
+  };
+
   setTimeout(ejecutarSeguro, 4000).unref();
   setInterval(ejecutarSeguro, INTERVALO_CRON_MS).unref();
 
@@ -210,7 +228,16 @@ export function iniciarCronMensual() {
 
   setInterval(ejecutarSincronizacionTasas, INTERVALO_TASAS_MS).unref();
 
+  if (esGoogleOAuthConfigurado()) {
+    setTimeout(ejecutarSincronizacionGmail, 20000).unref();
+    setInterval(ejecutarSincronizacionGmail, INTERVALO_GMAIL_MS).unref();
+  } else {
+    console.log(
+      'ℹ️  [Gmail OAuth] GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET no configurados aún en .env (sincronización Gmail API en pausa).'
+    );
+  }
+
   console.log(
-    '🗓️  [Cron Mensual] Cuotas (cada 6h), timeout pagos (cada 10 min) y tasas VE/AR (cada 30 min) activados.'
+    '🗓️  [Cron Mensual] Cuotas (6h), timeout pagos (10 min), tasas VE/AR (30 min) y Gmail API (2 min) activados.'
   );
 }

@@ -60,6 +60,12 @@ model Dojo {
   imapPort                 Int?
   imapUser                 String?
   imapPassEncrypted        String?  @db.Text
+  gmailConectado           Boolean  @default(false)
+  gmailEmail               String?
+  gmailAccessToken         String?  @db.Text
+  gmailRefreshToken        String?  @db.Text
+  gmailTokenExpiry         DateTime?
+  gmailUltimoChequeo       DateTime?
   telefonoWhatsapp         String?
   cuotaMensualBase         Decimal  @db.Decimal(12, 2)
   diaVencimientoDefault    Int      @default(10)

@@ -52,8 +52,6 @@ export default function ConfiguracionDojoTab({
     tasaBcv: '',
     tasaEuro: '',
     emailReceptor: '',
-    servidorCorreo: 'imap.gmail.com',
-    claveAplicacionCorreo: '',
   });
 
   useEffect(() => {
@@ -84,8 +82,6 @@ export default function ConfiguracionDojoTab({
       tasaBcv: dojo.tasaBcv ? String(dojo.tasaBcv) : '',
       tasaEuro: dojo.tasaEuro ? String(dojo.tasaEuro) : '',
       emailReceptor: dojo.emailReceptor || '',
-      servidorCorreo: dojo.imapHost || 'imap.gmail.com',
-      claveAplicacionCorreo: '',
     });
   }, [dojo]);
 
@@ -153,15 +149,8 @@ export default function ConfiguracionDojoTab({
       if (form.emailReceptor.trim()) {
         payload.emailReceptor = form.emailReceptor.trim().toLowerCase();
       }
-      if (form.claveAplicacionCorreo.trim() && form.emailReceptor.trim()) {
-        payload.imapHost = form.servidorCorreo || 'imap.gmail.com';
-        payload.imapPort = 993;
-        payload.imapUser = form.emailReceptor.trim().toLowerCase();
-        payload.imapPassword = form.claveAplicacionCorreo.trim();
-      }
 
       await api.actualizarConfiguracionDojo(slugDojo, payload);
-      setForm((prev) => ({ ...prev, claveAplicacionCorreo: '' }));
 
       if (!silencioso) {
         showToast({
@@ -265,6 +254,7 @@ export default function ConfiguracionDojoTab({
 
         {paso === 3 && (
           <Step3VerificacionAuto
+            dojo={dojo}
             form={form}
             slugDojo={slugDojo}
             correoReceptorTatamiPay={
@@ -272,8 +262,8 @@ export default function ConfiguracionDojoTab({
                 ? estadoAutomatizacion.correoMaestro.replace('@', `+${slugDojo}@`)
                 : `pagos+${slugDojo}@tatamipay.app`
             }
-            correoYaConectado={Boolean(dojo?.imapConfigurado)}
             onChange={handleFieldChange}
+            onConfigActualizada={onConfigActualizada}
           />
         )}
 
