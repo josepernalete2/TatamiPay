@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Loader2, MessageCircle, ShieldAlert, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Eye, Loader2, MessageCircle, ShieldAlert, XCircle } from 'lucide-react';
 import { formatCurrency } from '../../../utils/formatters.js';
 
 export default function AlertasPagoTab({
@@ -6,6 +6,7 @@ export default function AlertasPagoTab({
   dojo,
   rechazandoId = null,
   onRechazarYAvisar,
+  onVerDetalle,
 }) {
   const pais = dojo?.pais === 'AR' ? 'AR' : 'VE';
   const moneda = dojo?.moneda || (pais === 'AR' ? 'ARS' : 'USD');
@@ -115,6 +116,17 @@ export default function AlertasPagoTab({
                   <MessageCircle className="h-4 w-4 text-emerald-600" />
                   Escribirle directo
                 </a>
+              )}
+
+              {onVerDetalle && (
+                <button
+                  type="button"
+                  onClick={() => onVerDetalle(item)}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 transition"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  Detalle
+                </button>
               )}
 
               {onRechazarYAvisar && (

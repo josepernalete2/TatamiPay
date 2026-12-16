@@ -19,6 +19,7 @@ import AlertasPagoTab from '../components/admin/dashboard/AlertasPagoTab.jsx';
 import PorCobrarTab from '../components/admin/dashboard/PorCobrarTab.jsx';
 import PagosConfirmadosTab from '../components/admin/dashboard/PagosConfirmadosTab.jsx';
 import SimularCorreoModal from '../components/admin/SimularCorreoModal.jsx';
+import DetalleCuotaModal from '../components/admin/DetalleCuotaModal.jsx';
 import AlumnoFormModal from '../components/admin/AlumnoFormModal.jsx';
 import MovimientosTab from '../components/admin/MovimientosTab.jsx';
 import AlumnosCrudTab from '../components/admin/AlumnosCrudTab.jsx';
@@ -42,6 +43,7 @@ export default function AdminDojoPage() {
   const [modalSimuladorAbierto, setModalSimuladorAbierto] = useState(false);
   const [modalAlumnoAbierto, setModalAlumnoAbierto] = useState(false);
   const [alumnoEnEdicion, setAlumnoEnEdicion] = useState(null);
+  const [alumnoDetalleSeleccionado, setAlumnoDetalleSeleccionado] = useState(null);
   const [procesandoId, setProcesandoId] = useState(null);
   const [rechazandoId, setRechazandoId] = useState(null);
   const [conciliandoManual, setConciliandoManual] = useState(false);
@@ -145,18 +147,60 @@ export default function AdminDojoPage() {
   };
 
   const handleRegistrarEfectivo = async (item) => {
-    setProcesandoId(item.alumnoId);
+    const targetAlumnoId = item.alumnoId || item.id;
+    const targetCuotaId = item.cuotaId || item.cuotaActual?.id;
+    if (!targetAlumnoId) return;
+
+    setProcesandoId(targetAlumnoId);
     try {
-      const res = await api.registrarPagoManual(slugDojo, item.alumnoId, {
-        cuotaId: item.cuotaId,
+      const res = await api.registrarPagoManual(slugDojo, targetAlumnoId, {
+        cuotaId: targetCuotaId,
         medioPago: `Efectivo en Tatami (${dojo?.moneda || 'USD'})`,
       });
       showToast({ type: 'success', title: '¡Pago confirmado!', message: res.mensaje });
+      setAlumnoDetalleSeleccionado(null);
       await cargarTodo({ silencioso: true });
     } catch (err) {
       showToast({ type: 'error', title: 'No se pudo registrar el pago', message: err.message });
     } finally {
       setProcesandoId(null);
+    }
+  };
+
+  const handleGuardarAlumno = async (datosAlumno) => {
+    try {
+      if (alumnoEnEdicion?.id) {
+        await api.actualizarAlumno(slugDojo, alumnoEnEdicion.id, datosAlumno);
+        showToast({
+          type: 'success',
+          title: 'Alumno actualizado',
+          message: `Los datos de ${datosAlumno.nombreCompleto} se guardaron correctamente.`,
+        });
+      } else {
+        await api.crearAlumno(slugDojo, datosAlumno);
+        showToast({
+          type: 'success',
+          title: '¡Alumno creado!',
+          message: `${datosAlumno.nombreCompleto} ya figura en tu padrón y con su cuota generada.`,
+        });
+      }
+      setAlumnoEnEdicion(null);
+      await cargarTodo({ silencioso: true });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: alumnoEnEdicion ? 'No se pudo actualizar el alumno' : 'No se pudo crear el alumno',
+        message: err.message,
+      });
+      throw err;
+    }
+  };
+
+  const handleVerDetalleItem = (item) => {
+    const alumnoCompleto =
+      (dashboard?.alumnos || []).find((a) => a.id === (item.alumnoId || item.id)) || null;
+    if (alumnoCompleto) {
+      setAlumnoDetalleSeleccionado(alumnoCompleto);
     }
   };
 
@@ -435,6 +479,7 @@ export default function AdminDojoPage() {
               dojo={dojo}
               rechazandoId={rechazandoId}
               onRechazarYAvisar={handleRechazarYAvisar}
+              onVerDetalle={handleVerDetalleItem}
             />
           )}
 
@@ -444,11 +489,16 @@ export default function AdminDojoPage() {
               dojo={dojo}
               procesandoId={procesandoId}
               onRegistrarEfectivo={handleRegistrarEfectivo}
+              onVerDetalle={handleVerDetalleItem}
             />
           )}
 
           {pestanaAccion === 'CONFIRMADOS' && (
-            <PagosConfirmadosTab confirmados={confirmados} dojo={dojo} />
+            <PagosConfirmadosTab
+              confirmados={confirmados}
+              dojo={dojo}
+              onVerDetalle={handleVerDetalleItem}
+            />
           )}
         </div>
       )}
@@ -465,6 +515,7 @@ export default function AdminDojoPage() {
           <AlumnosCrudTab
             alumnos={dashboard?.alumnos || []}
             dojo={dojo}
+            diaVencimientoDefault={dojo?.diaVencimientoDefault || 10}
             onNuevoAlumno={() => {
               setAlumnoEnEdicion(null);
               setModalAlumnoAbierto(true);
@@ -473,7 +524,7 @@ export default function AdminDojoPage() {
               setAlumnoEnEdicion(al);
               setModalAlumnoAbierto(true);
             }}
-            onEliminarAlumno={handleEliminarAlumno}
+            onDarDeBajaAlumno={handleEliminarAlumno}
           />
         </div>
       )}
@@ -492,7 +543,8 @@ export default function AdminDojoPage() {
           <MovimientosTab
             datosMovimientos={datosMovimientos}
             dojo={dojo}
-            conciliando={conciliandoManual}
+            cargando={cargando}
+            conciliandoManual={conciliandoManual}
             onEjecutarConciliacion={handleConciliacionManual}
             onAbrirSimulador={() => setModalSimuladorAbierto(true)}
           />
@@ -522,24 +574,31 @@ export default function AdminDojoPage() {
 
       {/* Modales */}
       <SimularCorreoModal
-        abierto={modalSimuladorAbierto}
-        onCerrar={() => setModalSimuladorAbierto(false)}
+        isOpen={modalSimuladorAbierto}
+        onClose={() => setModalSimuladorAbierto(false)}
         slugDojo={slugDojo}
         dojo={dojo}
-        alumnos={dashboard?.alumnos || []}
-        onSimulacionExitosa={() => cargarTodo({ silencioso: true })}
+        onConciliacionExitosa={() => cargarTodo({ silencioso: true })}
+      />
+
+      <DetalleCuotaModal
+        alumno={alumnoDetalleSeleccionado}
+        dojo={dojo}
+        onClose={() => setAlumnoDetalleSeleccionado(null)}
+        onRegistrarPagoEfectivo={handleRegistrarEfectivo}
+        procesandoPago={procesandoId === alumnoDetalleSeleccionado?.id}
       />
 
       <AlumnoFormModal
-        abierto={modalAlumnoAbierto}
-        onCerrar={() => {
+        isOpen={modalAlumnoAbierto}
+        onClose={() => {
           setModalAlumnoAbierto(false);
           setAlumnoEnEdicion(null);
         }}
-        slugDojo={slugDojo}
-        dojo={dojo}
         alumnoEditar={alumnoEnEdicion}
-        onGuardado={() => cargarTodo({ silencioso: true })}
+        dojo={dojo}
+        diaVencimientoDefault={dojo?.diaVencimientoDefault || 10}
+        onGuardar={handleGuardarAlumno}
       />
     </DojoLayout>
   );

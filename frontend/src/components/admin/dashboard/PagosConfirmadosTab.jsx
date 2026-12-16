@@ -1,7 +1,7 @@
-import { CheckCircle2, Clock } from 'lucide-react';
+import { CheckCircle2, Clock, Eye } from 'lucide-react';
 import { formatCurrency, formatearFechaAR } from '../../../utils/formatters.js';
 
-export default function PagosConfirmadosTab({ confirmados = [], dojo }) {
+export default function PagosConfirmadosTab({ confirmados = [], dojo, onVerDetalle }) {
   const pais = dojo?.pais === 'AR' ? 'AR' : 'VE';
   const moneda = dojo?.moneda || (pais === 'AR' ? 'ARS' : 'USD');
 
@@ -58,8 +58,22 @@ export default function PagosConfirmadosTab({ confirmados = [], dojo }) {
                 </td>
 
                 <td className="px-4 py-3.5 text-right text-xs text-slate-500">
-                  {formatearFechaAR(item.verificadoEn || item.fechaPago, { incluirHora: true }) ||
-                    'Confirmado'}
+                  <div className="inline-flex items-center justify-end gap-2">
+                    <span>
+                      {formatearFechaAR(item.verificadoEn || item.fechaPago, { incluirHora: true }) ||
+                        'Confirmado'}
+                    </span>
+                    {onVerDetalle && (
+                      <button
+                        type="button"
+                        onClick={() => onVerDetalle(item)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Ver
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

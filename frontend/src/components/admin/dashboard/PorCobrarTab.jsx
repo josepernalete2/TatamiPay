@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Banknote, CheckCircle2, MessageCircle, Search } from 'lucide-react';
+import { Banknote, CheckCircle2, Eye, MessageCircle, Search } from 'lucide-react';
 import { formatCurrency } from '../../../utils/formatters.js';
 
 export default function PorCobrarTab({
@@ -7,6 +7,7 @@ export default function PorCobrarTab({
   dojo,
   procesandoId = null,
   onRegistrarEfectivo,
+  onVerDetalle,
 }) {
   const [busqueda, setBusqueda] = useState('');
   const pais = dojo?.pais === 'AR' ? 'AR' : 'VE';
@@ -97,6 +98,17 @@ export default function PorCobrarTab({
                 </a>
               ) : (
                 <span className="text-xs text-slate-400 italic">Sin teléfono cargado</span>
+              )}
+
+              {onVerDetalle && (
+                <button
+                  type="button"
+                  onClick={() => onVerDetalle(item)}
+                  title="Ver detalle de cuota"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-2 text-xs font-semibold text-slate-600 transition"
+                >
+                  <Eye className="h-4 w-4" />
+                </button>
               )}
 
               {onRegistrarEfectivo && (

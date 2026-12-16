@@ -21,6 +21,7 @@ export default function AlumnoFormModal({
   const [titularesAlternativos, setTitularesAlternativos] = useState([]);
   const [inputTitular, setInputTitular] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [errorForm, setErrorForm] = useState(null);
 
   useEffect(() => {
     if (alumnoEditar) {
@@ -48,6 +49,7 @@ export default function AlumnoFormModal({
       setTitularesAlternativos([]);
     }
     setInputTitular('');
+    setErrorForm(null);
   }, [alumnoEditar, isOpen, preset.prefijoTelefono]);
 
   if (!isOpen) return null;
@@ -85,6 +87,7 @@ export default function AlumnoFormModal({
     }
 
     setGuardando(true);
+    setErrorForm(null);
     try {
       await onGuardar({
         nombreCompleto: nombreCompleto.trim(),
@@ -96,6 +99,8 @@ export default function AlumnoFormModal({
         titularesAlternativos: listaFinalTitulares,
       });
       onClose();
+    } catch (err) {
+      setErrorForm(err?.message || 'No se pudo guardar el alumno. Revisá los datos ingresados.');
     } finally {
       setGuardando(false);
     }
@@ -129,6 +134,11 @@ export default function AlumnoFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-6">
+          {errorForm && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+              {errorForm}
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">

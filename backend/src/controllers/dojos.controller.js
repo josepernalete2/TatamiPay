@@ -683,7 +683,7 @@ export async function sincronizarCuotasDojo(req, res, next) {
     const resultado = await sincronizarCuotasMensuales(dojo.id);
     return res.json({
       ok: true,
-      mensaje: `Sincronización completada: ${resultado.cuotasCreadas} cuotas creadas y ${resultado.cuotasVencidas} marcadas como vencidas.`,
+      mensaje: `Sincronización completada: ${resultado.cuotasCreadas} cuotas creadas y ${resultado.cuotasMarcadasInsolventes} marcadas como vencidas.`,
       resultado,
     });
   } catch (error) {
