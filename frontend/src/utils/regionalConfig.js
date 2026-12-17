@@ -77,6 +77,30 @@ export const REGIONAL_CONFIG = {
     placeholderCuentaPrincipal: '0134-0000-00-0000000000 (20 dígitos) o correo Zelle',
     placeholderPagadorAlt: 'Ej: María Rodríguez, V-10456789 o 0414-1234567 (Enter)',
     metodoEfectivoTatami: 'Efectivo USD / EUR en tatami',
+    textos: {
+      contanosDojo: 'Cuéntanos sobre tu Dojo',
+      ayudaWhatsappDojo:
+        'Tus alumnos verán un botón para escribirte directo si tienen dudas, y tú podrás enviarles recordatorios en 1 clic.',
+      dondeRecibesPagos: '¿Dónde recibes los pagos?',
+      pasoDondeCobras: 'Dónde cobras',
+      conectaGmail: 'Conecta tu Gmail en 1 clic',
+      conectaCorreoDesc:
+        'Conecta el correo donde te avisa tu banco para confirmar las cuotas de tus alumnos sin revisar comprobantes uno por uno.',
+      desconectarCuandoQuieras: 'Acceso de solo lectura · Puedes desconectarlo cuando quieras',
+      opcionAlternativaCorreo:
+        '¿Usas Outlook, Hotmail o correo corporativo? Ver opción alternativa',
+      pasoReenvio1: 'Abre tu correo y entra a',
+      pasoReenvio2:
+        'Crea una regla para reenviar los avisos de tu banco hacia el correo que copiaste arriba.',
+      pasoReenvio3: 'Guarda la regla y los pagos entrarán automáticamente a tu panel.',
+      siguePasosConfig:
+        'Sigue estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.',
+      ingresaDocumento: 'Ingresa tu Cédula para ver tu cuota',
+      seleccionaBanco: 'Selecciona tu banco...',
+      tocaCambiarImagen: 'Toca para cambiar imagen',
+      estasAlDiaDesc: 'No tienes cuotas pendientes en este momento. ¡Nos vemos en el tatami!',
+      aTasaBcv: 'a tasa BCV',
+    },
   },
   AR: {
     codigo: 'AR',
@@ -96,8 +120,39 @@ export const REGIONAL_CONFIG = {
     placeholderCbu: '0000003100084920174625 (22 dígitos)',
     placeholderPagadorAlt: 'Ej: Marta Quiroga o 27-21458930-4 (Enter)',
     metodoEfectivoTatami: 'Efectivo ARS en tatami',
+    textos: {
+      contanosDojo: 'Contanos sobre tu Dojo',
+      ayudaWhatsappDojo:
+        'Tus alumnos verán un botón para escribirte directo si tienen dudas, y vos podrás enviarles recordatorios en 1 clic.',
+      dondeRecibesPagos: '¿Dónde recibís los pagos?',
+      pasoDondeCobras: 'Dónde cobrás',
+      conectaGmail: 'Conectá tu Gmail en 1 clic',
+      conectaCorreoDesc:
+        'Conectá el correo donde te avisa tu banco para confirmar las cuotas de tus alumnos sin revisar comprobantes uno por uno.',
+      desconectarCuandoQuieras: 'Acceso de solo lectura · Podés desconectarlo cuando quieras',
+      opcionAlternativaCorreo:
+        '¿Usás Outlook, Hotmail o correo corporativo? Ver opción alternativa',
+      pasoReenvio1: 'Abrí tu correo y entrá a',
+      pasoReenvio2:
+        'Creá una regla para reenviar los avisos de tu banco hacia el correo que copiaste arriba.',
+      pasoReenvio3: 'Guardá la regla y los pagos entrarán automáticamente a tu panel.',
+      siguePasosConfig:
+        'Seguí estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.',
+      ingresaDocumento: 'Ingresá tu DNI para ver tu cuota',
+      seleccionaBanco: 'Seleccioná tu banco...',
+      tocaCambiarImagen: 'Tocá para cambiar imagen',
+      estasAlDiaDesc: 'No tenés cuotas pendientes en este momento. ¡Nos vemos en el tatami!',
+      aTasaBcv: 'a tasa BCV',
+    },
   },
 };
+
+export function bancoPerteneceAPais(banco, pais = 'VE') {
+  if (!banco) return false;
+  const reg = getRegionalConfig(pais);
+  const norm = String(banco).trim().toLowerCase();
+  return reg.bancos.some((b) => b.toLowerCase() === norm || b.toLowerCase().includes(norm));
+}
 
 export function getRegionalConfig(pais = 'VE') {
   return String(pais || 'VE').toUpperCase() === 'AR'

@@ -38,13 +38,28 @@ export default function DatosBancariosCard({
           <span className="text-xs font-semibold text-slate-600">Monto exacto</span>
           <span className="text-lg font-black text-slate-900">
             {formatCurrency(cuotaSeleccionada?.montoEsperado, moneda, pais)}
+            {pais === 'VE' && moneda === 'USD' ? ' USD' : ''}
           </span>
         </div>
-        {equivalenciaBs && (
+        {pais === 'VE' && (cuotaSeleccionada?.montoLocalCalculado || equivalenciaBs) && (
           <div className="mt-1 flex items-baseline justify-between gap-2 text-xs">
-            <span className="text-emerald-800">{equivalenciaBs.etiquetaTasa}</span>
+            <span className="text-emerald-800">
+              {cuotaSeleccionada?.tasaAplicada?.valor
+                ? `${cuotaSeleccionada.tasaAplicada.nombre} (Bs. ${Number(
+                    cuotaSeleccionada.tasaAplicada.valor
+                  ).toLocaleString('es-VE', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 4,
+                  })})`
+                : equivalenciaBs?.etiquetaTasa}
+            </span>
             <strong className="font-extrabold text-emerald-900">
-              {formatCurrency(equivalenciaBs.montoVes, 'VES', 'VE')}
+              ≈{' '}
+              {formatCurrency(
+                cuotaSeleccionada?.montoLocalCalculado ?? equivalenciaBs?.montoVes,
+                'VES',
+                'VE'
+              )}
             </strong>
           </div>
         )}

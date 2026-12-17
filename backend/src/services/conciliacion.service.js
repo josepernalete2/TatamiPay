@@ -9,6 +9,7 @@ import {
   parsearCorreoBancario,
   parsearMontoUniversal,
 } from './parsers/index.js';
+import { obtenerTasasPorPais } from './tasas.service.js';
 
 const VENTANA_72_HORAS_MS = 72 * 60 * 60 * 1000;
 export const TIMEOUT_VERIFICACION_MINUTOS = 30;
@@ -125,6 +126,20 @@ function soloDigitos(valor) {
 }
 
 /**
+ * Normaliza Cédula / RIF / DNI eliminando prefijos (V-, E-, J-, G-, P-), puntos, guiones,
+ * espacios y ceros a la izquierda para que `V-31.388.348` coincida con `31388348`.
+ */
+export function normalizarDocumentoIdentidad(doc) {
+  if (!doc) return '';
+  const sinPrefijo = String(doc)
+    .trim()
+    .toUpperCase()
+    .replace(/^[VEJPG][-\s.]?/, '')
+    .replace(/[\s.-]/g, '');
+  return sinPrefijo.replace(/\D/g, '').replace(/^0+/, '');
+}
+
+/**
  * Evalúa identidad en modalidad VE (Cédula/RIF, Teléfono Pago Móvil +58 / 04xx, Nombre)
  * y modalidad AR (DNI, CUIT/CUIL, Nombre) contra Alumno y sus Pagadores Alternativos.
  */
@@ -134,13 +149,13 @@ export function evaluarCoincidenciaIdentidad(movimiento, alumno) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const digitosDocAlumno = soloDigitos(alumno.dni).replace(/^0+/, '');
+  const digitosDocAlumno = normalizarDocumentoIdentidad(alumno.dni);
   const digitosTelAlumno = soloDigitos(alumno.telefono).slice(-10);
   const titulares = Array.isArray(alumno.titularesAlternativos) ? alumno.titularesAlternativos : [];
 
   for (const parte of partesIdRemitente) {
     const rawDigitsRem = soloDigitos(parte);
-    const digitosRemSinCero = rawDigitsRem.replace(/^0+/, '');
+    const digitosRemSinCero = normalizarDocumentoIdentidad(parte);
 
     // 1. Coincidencia directa por Cédula / RIF / DNI
     if (digitosRemSinCero.length >= 5 && digitosDocAlumno.length >= 5) {
@@ -275,9 +290,16 @@ function diferenciaMonto(montoA, montoB) {
   return Math.abs(centavosA - centavosB) / 100;
 }
 
-function obtenerMontoEsperadoEnMonedaMovimiento(cuota, dojo, monedaMovimiento, toleranciaCustom) {
+function obtenerMontoEsperadoEnMonedaMovimiento(
+  cuota,
+  dojo,
+  monedaMovimiento,
+  toleranciaCustom,
+  tasasPais = []
+) {
   const baseCuota = Number(cuota.montoEsperado);
-  const monedaDojo = dojo?.moneda || 'USD';
+  const paisDojo = String(dojo?.pais || 'VE').toUpperCase() === 'AR' ? 'AR' : 'VE';
+  const monedaDojo = dojo?.moneda || (paisDojo === 'AR' ? 'ARS' : 'USD');
   const monMov = monedaMovimiento || monedaDojo;
 
   if (monMov === monedaDojo) {
@@ -289,21 +311,31 @@ function obtenerMontoEsperadoEnMonedaMovimiento(cuota, dojo, monedaMovimiento, t
     };
   }
 
-  // En Venezuela: cuota fijada en USD BCV o EUR BCV pero pagada por Pago Móvil en Bolívares (VES)
-  if (dojo?.pais === 'VE' && monMov === 'VES') {
-    if (monedaDojo === 'USD' && Number(dojo?.tasaBcv) > 0) {
-      return {
-        montoEsperadoComparar: Math.round(baseCuota * Number(dojo.tasaBcv) * 100) / 100,
-        tolerancia: typeof toleranciaCustom === 'number' ? toleranciaCustom : 2.5,
-        esConversionBcv: true,
-      };
+  // En Venezuela: cuota fijada en USD o EUR pero pagada en Bolívares (VES) por Pago Móvil / Banco.
+  // Usa la tasa BCV automática vigente (TasaCambio) o el valor manual del dojo como respaldo.
+  if (paisDojo === 'VE' && monMov === 'VES') {
+    const tasaUsdAuto = tasasPais.find((t) => t.codigo === 'USD_BCV')?.valor ?? null;
+    const tasaEurAuto = tasasPais.find((t) => t.codigo === 'EUR_BCV')?.valor ?? null;
+
+    if (monedaDojo === 'USD') {
+      const tasaEfectiva = Number(dojo?.tasaBcv) > 0 ? Number(dojo.tasaBcv) : Number(tasaUsdAuto);
+      if (tasaEfectiva > 0) {
+        return {
+          montoEsperadoComparar: Math.round(baseCuota * tasaEfectiva * 100) / 100,
+          tolerancia: typeof toleranciaCustom === 'number' ? toleranciaCustom : 2.5,
+          esConversionBcv: true,
+        };
+      }
     }
-    if (monedaDojo === 'EUR' && Number(dojo?.tasaEuro) > 0) {
-      return {
-        montoEsperadoComparar: Math.round(baseCuota * Number(dojo.tasaEuro) * 100) / 100,
-        tolerancia: typeof toleranciaCustom === 'number' ? toleranciaCustom : 2.5,
-        esConversionBcv: true,
-      };
+    if (monedaDojo === 'EUR') {
+      const tasaEfectiva = Number(dojo?.tasaEuro) > 0 ? Number(dojo.tasaEuro) : Number(tasaEurAuto);
+      if (tasaEfectiva > 0) {
+        return {
+          montoEsperadoComparar: Math.round(baseCuota * tasaEfectiva * 100) / 100,
+          tolerancia: typeof toleranciaCustom === 'number' ? toleranciaCustom : 2.5,
+          esConversionBcv: true,
+        };
+      }
     }
   }
 
@@ -516,7 +548,19 @@ export async function conciliarPagos(dojoId, opciones = {}) {
     }),
   ]);
 
-  const monedaDojo = dojo?.moneda || 'USD';
+  const monedaDojo = dojo?.moneda || (dojo?.pais === 'AR' ? 'ARS' : 'USD');
+
+  // Cargar tasas automáticas BCV si es un dojo de Venezuela (o usar opciones.tasasPais en tests)
+  let tasasPais = Array.isArray(opciones.tasasPais) ? opciones.tasasPais : [];
+  if (tasasPais.length === 0 && dojo?.pais === 'VE' && db === prisma) {
+    try {
+      const resTasas = await obtenerTasasPorPais('VE');
+      tasasPais = resTasas.tasas || [];
+    } catch {
+      tasasPais = [];
+    }
+  }
+
   const cuotasConciliadasIds = new Set();
   const comprobantesUsadosIds = new Set();
   const conciliacionesRealizadas = [];
@@ -582,7 +626,8 @@ export async function conciliarPagos(dojoId, opciones = {}) {
           comp.cuota,
           dojo,
           mov.moneda,
-          toleranciaCustom
+          toleranciaCustom,
+          tasasPais
         );
         const diffConComprobante = diferenciaMonto(mov.monto, comp.montoDetectado);
         const diffConCuota = conv
@@ -602,13 +647,33 @@ export async function conciliarPagos(dojoId, opciones = {}) {
           };
           break;
         } else {
-          if (comp.estadoValidacion !== 'DISCREPANCIA') {
-            await db.comprobanteAlumno.update({
+          const motivoMonto = `El monto acreditado en el banco (${Number(mov.monto).toFixed(2)} ${
+            mov.moneda || monedaDojo
+          }) no coincide con el monto esperado de la cuota.`;
+
+          await db.$transaction(async (tx) => {
+            await tx.comprobanteAlumno.update({
               where: { id: comp.id },
-              data: { estadoValidacion: 'DISCREPANCIA' },
+              data: {
+                estadoValidacion: 'DISCREPANCIA',
+                estadoVerificacion: 'ALERTA_MONTO_DIFERENTE',
+                motivoRechazo: motivoMonto,
+              },
             });
-            comp.estadoValidacion = 'DISCREPANCIA';
-          }
+
+            await tx.cuota.update({
+              where: { id: comp.cuotaId },
+              data: {
+                estadoVerificacion: 'ALERTA_MONTO_DIFERENTE',
+                motivoRechazo: motivoMonto,
+              },
+            });
+          });
+
+          comp.estadoValidacion = 'DISCREPANCIA';
+          comp.estadoVerificacion = 'ALERTA_MONTO_DIFERENTE';
+          comprobantesUsadosIds.add(comp.id);
+
           discrepanciasDetectadas.push({
             comprobanteId: comp.id,
             movimientoId: mov.id,
@@ -617,6 +682,7 @@ export async function conciliarPagos(dojoId, opciones = {}) {
             montoBanco: Number(mov.monto),
             montoDeclarado: Number(comp.montoDetectado),
             montoCuotaEsperado: Number(comp.cuota.montoEsperado),
+            estadoVerificacion: 'ALERTA_MONTO_DIFERENTE',
           });
         }
       }
@@ -636,7 +702,8 @@ export async function conciliarPagos(dojoId, opciones = {}) {
           cuota,
           dojo,
           mov.moneda,
-          toleranciaCustom
+          toleranciaCustom,
+          tasasPais
         );
         if (!conv) continue;
 

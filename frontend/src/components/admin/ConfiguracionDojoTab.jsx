@@ -4,6 +4,7 @@ import api from '../../services/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import {
   REGIONAL_CONFIG,
+  bancoPerteneceAPais,
   formatearResumenPagoMovil,
   getRegionalConfig,
   parseDatosPagoMovil,
@@ -64,6 +65,13 @@ export default function ConfiguracionDojoTab({
     const reg = getRegionalConfig(p);
     const pm = parseDatosPagoMovil(dojo.datosPagoMovil, dojo.pagoMovilBanco || reg.bancos[1]);
 
+    const bancoValido = bancoPerteneceAPais(dojo.bancoPrincipal, p)
+      ? dojo.bancoPrincipal
+      : reg.bancos[0];
+    const pmBancoValido = bancoPerteneceAPais(dojo.pagoMovilBanco || pm.banco, 'VE')
+      ? dojo.pagoMovilBanco || pm.banco
+      : REGIONAL_CONFIG.VE.bancos[1];
+
     setForm({
       pais: p,
       moneda: dojo.moneda || reg.monedaDefault,
@@ -72,15 +80,15 @@ export default function ConfiguracionDojoTab({
       telefonoWhatsapp: dojo.telefonoWhatsapp || '',
       cuotaMensualBase: String(dojo.cuotaMensualBase ?? (p === 'AR' ? '35000' : '30')),
       diaVencimientoDefault: String(dojo.diaVencimientoDefault ?? '10'),
-      bancoPrincipal: dojo.bancoPrincipal || reg.bancos[0],
-      aliasCbu: dojo.aliasCbu || '',
-      cbuCvu: dojo.cbuCvu || '',
-      pmBanco: dojo.pagoMovilBanco || pm.banco || reg.bancos[1],
-      pmTelefono: dojo.pagoMovilTelefono || pm.telefono || '',
-      pmCedulaRif: dojo.pagoMovilCedula || pm.cedulaRif || '',
-      pmZelleEmail: pm.zelleEmail || '',
-      tasaBcv: dojo.tasaBcv ? String(dojo.tasaBcv) : '',
-      tasaEuro: dojo.tasaEuro ? String(dojo.tasaEuro) : '',
+      bancoPrincipal: bancoValido,
+      aliasCbu: p === 'AR' ? dojo.aliasCbu || '' : '',
+      cbuCvu: p === 'AR' ? dojo.cbuCvu || '' : '',
+      pmBanco: pmBancoValido,
+      pmTelefono: p === 'VE' ? dojo.pagoMovilTelefono || pm.telefono || '' : '',
+      pmCedulaRif: p === 'VE' ? dojo.pagoMovilCedula || pm.cedulaRif || '' : '',
+      pmZelleEmail: p === 'VE' ? pm.zelleEmail || '' : '',
+      tasaBcv: p === 'VE' && dojo.tasaBcv ? String(dojo.tasaBcv) : '',
+      tasaEuro: p === 'VE' && dojo.tasaEuro ? String(dojo.tasaEuro) : '',
       emailReceptor: dojo.emailReceptor || '',
     });
   }, [dojo]);
@@ -95,7 +103,16 @@ export default function ConfiguracionDojoTab({
       ...prev,
       pais: nuevoPais,
       moneda: reg.monedaDefault,
-      bancoPrincipal: reg.bancos[0],
+      bancoPrincipal: bancoPerteneceAPais(prev.bancoPrincipal, nuevoPais)
+        ? prev.bancoPrincipal
+        : reg.bancos[0],
+      aliasCbu: nuevoPais === 'AR' ? prev.aliasCbu : '',
+      cbuCvu: nuevoPais === 'AR' ? prev.cbuCvu : '',
+      pmBanco: nuevoPais === 'VE' ? REGIONAL_CONFIG.VE.bancos[1] : prev.pmBanco,
+      pmTelefono: nuevoPais === 'VE' ? prev.pmTelefono : '',
+      pmCedulaRif: nuevoPais === 'VE' ? prev.pmCedulaRif : '',
+      tasaBcv: nuevoPais === 'VE' ? prev.tasaBcv : '',
+      tasaEuro: nuevoPais === 'VE' ? prev.tasaEuro : '',
       cuotaMensualBase:
         nuevoPais === 'AR' && Number(prev.cuotaMensualBase) < 1000
           ? '35000'
@@ -193,7 +210,14 @@ export default function ConfiguracionDojoTab({
     }
   };
 
-  const porcentajeProgreso = Math.round((paso / PASOS.length) * 100);
+  const regActual = getRegionalConfig(form.pais);
+  const pasosDinamicos = [
+    { num: 1, titulo: 'Tu Dojo' },
+    { num: 2, titulo: regActual.textos.pasoDondeCobras },
+    { num: 3, titulo: 'Verificación' },
+    { num: 4, titulo: 'Comprobar' },
+  ];
+  const porcentajeProgreso = Math.round((paso / pasosDinamicos.length) * 100);
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -201,7 +225,7 @@ export default function ConfiguracionDojoTab({
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between text-xs font-bold text-slate-600">
           <span>
-            Paso {paso} de {PASOS.length}
+            Paso {paso} de {pasosDinamicos.length}
           </span>
           <span className="text-emerald-700">{porcentajeProgreso}% completado</span>
         </div>
@@ -214,7 +238,7 @@ export default function ConfiguracionDojoTab({
         </div>
 
         <div className="grid grid-cols-4 gap-2 pt-1">
-          {PASOS.map((p) => {
+          {pasosDinamicos.map((p) => {
             const completado = p.num < paso;
             const actual = p.num === paso;
             return (

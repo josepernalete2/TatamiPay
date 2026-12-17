@@ -29,6 +29,7 @@ export default function AlertasPagoTab({
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
       {alertas.map((item) => {
         const esDuplicado = item.estadoVerificacion === 'ALERTA_DUPLICADO';
+        const esMontoDiferente = item.estadoVerificacion === 'ALERTA_MONTO_DIFERENTE';
         const pagoId = item.comprobanteId || item.cuotaId;
         const procesando = rechazandoId === pagoId;
 
@@ -54,7 +55,9 @@ export default function AlertasPagoTab({
                     )}
                     {esDuplicado
                       ? 'Referencia ya usada en otro pago'
-                      : 'No encontrado en el banco (+30 min)'}
+                      : esMontoDiferente
+                        ? 'Monto diferente al esperado'
+                        : 'No encontrado en el banco (+30 min)'}
                   </span>
                   <h3 className="mt-2 text-base font-extrabold text-slate-900">
                     {item.nombreCompleto}

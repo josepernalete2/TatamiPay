@@ -359,6 +359,8 @@ export async function subirComprobantePublico(req, res, next) {
 
     const fueConciliadoAlInstante = comprobanteActualizado.estadoVerificacion === 'VERIFICADO';
     const fueDuplicado = comprobanteActualizado.estadoVerificacion === 'ALERTA_DUPLICADO';
+    const fueMontoDiferente =
+      comprobanteActualizado.estadoVerificacion === 'ALERTA_MONTO_DIFERENTE';
 
     return res.status(201).json({
       ok: true,
@@ -366,9 +368,11 @@ export async function subirComprobantePublico(req, res, next) {
       estadoVerificacion: comprobanteActualizado.estadoVerificacion,
       mensaje: fueDuplicado
         ? 'Alerta: esta referencia bancaria ya fue utilizada en otro pago verificado. El dojo revisará tu comprobante.'
-        : fueConciliadoAlInstante
-          ? '¡Pago verificado y conciliado automáticamente con el banco! Tu cuota ya figura al día.'
-          : 'Comprobante recibido correctamente. Tu cuota quedó en verificación aguardando confirmación bancaria.',
+        : fueMontoDiferente
+          ? 'Encontramos tu transferencia en el banco, pero el monto acreditado no coincide con el valor de la cuota. Revisa el comprobante o contacta a tu dojo.'
+          : fueConciliadoAlInstante
+            ? '¡Pago verificado y conciliado automáticamente con el banco! Tu cuota ya figura al día.'
+            : 'Comprobante recibido correctamente. Tu cuota quedó en verificación aguardando confirmación bancaria.',
       alumno: {
         id: alumno.id,
         nombreCompleto: alumno.nombreCompleto,
@@ -532,6 +536,8 @@ function describirEstadoVerificacionPublico(estado) {
       return '¡Pago verificado! Tu mensualidad ya figura al día.';
     case 'ALERTA_DUPLICADO':
       return 'Esta referencia bancaria ya fue utilizada en otro pago. Contactá a tu dojo para aclararlo.';
+    case 'ALERTA_MONTO_DIFERENTE':
+      return 'Encontramos tu transferencia en el banco, pero el monto no coincide con el valor de la cuota. Contactá a tu dojo para revisarlo.';
     case 'ALERTA_NO_ENCONTRADO':
       return 'Todavía no recibimos la confirmación bancaria de tu transferencia. Si pasó mucho tiempo, revisá la referencia con tu dojo.';
     case 'RECHAZADO':

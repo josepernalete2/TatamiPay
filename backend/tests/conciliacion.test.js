@@ -4,6 +4,7 @@ import {
   coincidenNumerosReferencia,
   conciliarPagos,
   evaluarCoincidenciaIdentidad,
+  normalizarDocumentoIdentidad,
   normalizarNumeroOperacion,
   parsearMontoUniversal,
   parsearNotificacionBancariaUniversal,
@@ -460,6 +461,138 @@ test('Identidad: cédula VE, teléfono Pago Móvil, CUIT AR y pagador alternativ
     evaluarCoincidenciaIdentidad({ remitenteNombre: 'Z', remitenteCuitCuil: '20-36901245-1' }, alumnoAr).coincide,
     true
   );
+
+  // Normalización estricta de cédula/DNI sin prefijos ni puntos (V-31388348 === 31388348)
+  assert.equal(normalizarDocumentoIdentidad('V-31.388.348'), '31388348');
+  assert.equal(normalizarDocumentoIdentidad('E-31388348'), '31388348');
+  assert.equal(
+    evaluarCoincidenciaIdentidad(
+      { remitenteNombre: 'SIN NOMBRE', remitenteCuitCuil: 'V-31388348' },
+      { nombreCompleto: 'Pedro Perez', dni: '31388348', titularesAlternativos: [] }
+    ).coincide,
+    true
+  );
+});
+
+test('VE: conciliación USD -> Bs. automática con tasa BCV sin tasa manual en dojo', async () => {
+  const ahora = new Date('2026-12-17T14:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-ve-auto', pais: 'VE', moneda: 'USD', tasaBcv: null }],
+    alumnos: [
+      { id: 'al-ve-auto', dojoId: 'dojo-ve-auto', nombreCompleto: 'Jose Pernalete', dni: '31388348', activo: true, titularesAlternativos: [] },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-ve-auto',
+        dojoId: 'dojo-ve-auto',
+        alumnoId: 'al-ve-auto',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 30, // 30 USD * 939.3233 BCV = Bs. 28179.70
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '998877',
+        createdAt: ahora,
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-ve-auto',
+        dojoId: 'dojo-ve-auto',
+        alumnoId: 'al-ve-auto',
+        cuotaId: 'cuota-ve-auto',
+        montoDetectado: 28179.7,
+        numeroOperacionDetectado: '998877',
+        referenciaBancaria: '998877',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: ahora,
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-ve-auto',
+        dojoId: 'dojo-ve-auto',
+        bancoOrigen: 'Banesco',
+        moneda: 'VES',
+        monto: 28179.7,
+        remitenteNombre: 'JOSE PERNALETE',
+        remitenteCuitCuil: 'V-31388348',
+        numeroOperacion: '000012998877',
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  const res = await conciliarPagos('dojo-ve-auto', {
+    db,
+    fechaReferencia: ahora,
+    tasasPais: [{ codigo: 'USD_BCV', valor: 939.3233, monedaDestino: 'VES' }],
+  });
+
+  assert.equal(res.totalConciliados, 1);
+  assert.equal(db.state.cuotas[0].estado, 'PAGADA');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'VERIFICADO');
+});
+
+test('Anti-fraude: referencia coincide pero monto distinto cambia de inmediato a ALERTA_MONTO_DIFERENTE', async () => {
+  const ahora = new Date('2026-12-17T15:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-ar', pais: 'AR', moneda: 'ARS' }],
+    alumnos: [
+      { id: 'al-1', dojoId: 'dojo-ar', nombreCompleto: 'Lucas Sosa', dni: '36901245', activo: true, titularesAlternativos: [] },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-1',
+        dojoId: 'dojo-ar',
+        alumnoId: 'al-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 35000,
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '555444',
+        createdAt: ahora,
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-1',
+        dojoId: 'dojo-ar',
+        alumnoId: 'al-1',
+        cuotaId: 'cuota-1',
+        montoDetectado: 35000,
+        numeroOperacionDetectado: '555444',
+        referenciaBancaria: '555444',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: ahora,
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-1',
+        dojoId: 'dojo-ar',
+        bancoOrigen: 'Mercado Pago',
+        moneda: 'ARS',
+        monto: 20000, // Pagó menos de los 35.000 esperados
+        remitenteNombre: 'Lucas Sosa',
+        remitenteCuitCuil: '20-36901245-1',
+        numeroOperacion: '555444',
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  const res = await verificarReportePagoAlumno('dojo-ar', 'comp-1', { db, fechaReferencia: ahora });
+
+  assert.equal(res.estadoVerificacion, 'ALERTA_MONTO_DIFERENTE');
+  assert.equal(db.state.comprobantes[0].estadoVerificacion, 'ALERTA_MONTO_DIFERENTE');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'ALERTA_MONTO_DIFERENTE');
+  assert.equal(db.state.cuotas[0].estado, 'EN_REVISION');
 });
 
 test('imapListener: enruta +slug@ y arranca seguro sin credenciales', () => {

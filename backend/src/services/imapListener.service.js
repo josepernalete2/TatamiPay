@@ -235,8 +235,15 @@ export async function probarConexionImap({ host = 'imap.gmail.com', port = 993, 
     greetingTimeout: 10000,
   });
 
+  client.on('error', () => {
+    // Evitar unhandled error event durante prueba de conexión
+  });
+
   try {
     await client.connect();
+    if (!client.usable) {
+      throw new Error('La conexión IMAP se cerró antes de consultar la bandeja.');
+    }
     const status = await client.status('INBOX', { messages: true, unseen: true });
     await client.logout();
 
@@ -293,15 +300,21 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
   });
 
   client.on('error', () => {
-    // Evitar crash no capturado por socket cerrado
+    // Evitar crash no capturado por Socket timeout / NoConnection
+  });
+  client.on('close', () => {
+    // Cierre limpio del socket por ciclo
   });
 
   let lock;
   try {
     await client.connect();
+    if (!client.usable) return;
+
     // Si conectó bien, limpiar cualquier pausa previa
     dojosImapPausadosPorAuth.delete(dojo.id);
     lock = await client.getMailboxLock('INBOX');
+    if (!client.usable) return;
 
     // Revisar solo correos no leídos de los últimos 3 días para rapidez y seguridad
     const haceTresDias = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
@@ -313,6 +326,7 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
     const lote = uids.slice(-20);
 
     for (const uid of lote) {
+      if (!client.usable) break;
       try {
         const msg = await client.fetchOne(uid, { source: true }, { uid: true });
         if (!msg?.source) continue;
@@ -329,7 +343,7 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
         });
 
         // Solo marcar leído si efectivamente era un correo bancario con monto válido
-        if (resultado.procesado) {
+        if (resultado.procesado && client.usable) {
           await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
           const cant = resultado.conciliacion?.totalConciliados ?? 0;
           console.log(
@@ -337,6 +351,9 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
           );
         }
       } catch (errMsg) {
+        if (errMsg?.code === 'NoConnection' || /socket timeout|connection not available/i.test(errMsg?.message || '')) {
+          break;
+        }
         console.error(`⚠️  [IMAP Dojo "${dojo.slug}"] Error UID ${uid}:`, errMsg.message);
       }
     }
@@ -350,9 +367,19 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
       console.warn(`⚠️  [IMAP Dojo "${dojo.slug}"] Sin conexión temporal: ${errConn.message}`);
     }
   } finally {
-    if (lock) lock.release();
+    if (lock) {
+      try {
+        lock.release();
+      } catch {
+        // Ignorar si la conexión ya cayó
+      }
+    }
     try {
-      await client.logout();
+      if (client.usable) {
+        await client.logout();
+      } else {
+        client.close();
+      }
     } catch {
       try {
         client.close();
@@ -363,14 +390,29 @@ async function revisarBuzonPropioDeDojo(dojo, correoMaestroEnv = '') {
   }
 }
 
+function esErrorConexionImap(err) {
+  if (!err) return false;
+  const texto = `${err.code || ''} ${err.message || ''}`;
+  return /NoConnection|ETIMEDOUT|ECONNRESET|EPIPE|socket timeout|connection not available|connection closed/i.test(
+    texto
+  );
+}
+
 async function revisarCorreosNoLeidosBuzonMaestro(client) {
+  if (!client || client.usable !== true) {
+    return { reconectar: true };
+  }
+
   let lock;
   try {
     lock = await client.getMailboxLock('INBOX');
+    if (client.usable !== true) return { reconectar: true };
+
     const uidsNoLeidos = await client.search({ seen: false }, { uid: true });
-    if (!uidsNoLeidos || uidsNoLeidos.length === 0) return;
+    if (!uidsNoLeidos || uidsNoLeidos.length === 0) return { reconectar: false };
 
     for (const uid of uidsNoLeidos) {
+      if (client.usable !== true) return { reconectar: true };
       try {
         const mensaje = await client.fetchOne(uid, { source: true }, { uid: true });
         if (!mensaje?.source) continue;
@@ -380,13 +422,17 @@ async function revisarCorreosNoLeidosBuzonMaestro(client) {
         const dojo = await resolverDojoPorDestinatarios(destinatarios);
 
         if (!dojo) {
-          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+          if (client.usable === true) {
+            await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+          }
           continue;
         }
 
         const textoCorreo = String(parsedMail.text || parsedMail.html || '').trim();
         if (!textoCorreo) {
-          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+          if (client.usable === true) {
+            await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+          }
           continue;
         }
 
@@ -397,7 +443,9 @@ async function revisarCorreosNoLeidosBuzonMaestro(client) {
           fechaRecibido: parsedMail.date,
         });
 
-        await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+        if (client.usable === true) {
+          await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
+        }
 
         if (resultado.procesado) {
           const cant = resultado.conciliacion?.totalConciliados ?? 0;
@@ -406,11 +454,27 @@ async function revisarCorreosNoLeidosBuzonMaestro(client) {
           );
         }
       } catch (errMsg) {
+        if (esErrorConexionImap(errMsg)) {
+          return { reconectar: true };
+        }
         console.error(`❌ [IMAP Maestro] Error UID ${uid}:`, errMsg.message);
       }
     }
+    return { reconectar: false };
+  } catch (err) {
+    if (esErrorConexionImap(err)) {
+      return { reconectar: true };
+    }
+    console.warn(`⚠️  [IMAP Maestro] Error al revisar bandeja: ${err.message}`);
+    return { reconectar: false };
   } finally {
-    if (lock) lock.release();
+    if (lock) {
+      try {
+        lock.release();
+      } catch {
+        // Ignorar si el socket ya se cerró
+      }
+    }
   }
 }
 
@@ -464,13 +528,55 @@ export function iniciarImapListener() {
 
   let procesandoCola = false;
   let timerRevision = null;
+  let timerReconexion = null;
+  let clienteActivo = null;
   let maestroPausadoPorAuth = false;
 
+  const limpiarTimersMaestro = () => {
+    if (timerRevision) {
+      clearInterval(timerRevision);
+      timerRevision = null;
+    }
+    if (timerReconexion) {
+      clearTimeout(timerReconexion);
+      timerReconexion = null;
+    }
+  };
+
+  const programarReconexionMaestro = () => {
+    if (maestroPausadoPorAuth) return;
+    if (timerRevision) {
+      clearInterval(timerRevision);
+      timerRevision = null;
+    }
+    if (timerReconexion) return; // Ya hay una reconexión programada
+
+    timerReconexion = setTimeout(() => {
+      timerReconexion = null;
+      conectarMaestro().catch(() => {});
+    }, REINTENTO_CONEXION_MS);
+    timerReconexion.unref();
+  };
+
   const ejecutarBarridoMaestro = async (client) => {
-    if (procesandoCola || !client?.usable) return;
+    if (procesandoCola) return;
+    if (!client || client.usable !== true) {
+      programarReconexionMaestro();
+      return;
+    }
+
     procesandoCola = true;
     try {
-      await revisarCorreosNoLeidosBuzonMaestro(client);
+      const res = await revisarCorreosNoLeidosBuzonMaestro(client);
+      if (res?.reconectar) {
+        programarReconexionMaestro();
+      }
+    } catch (err) {
+      if (esErrorConexionImap(err)) {
+        programarReconexionMaestro();
+      } else {
+        console.warn('⚠️  [IMAP Maestro] Error en barrido:', err.message);
+      }
     } finally {
       procesandoCola = false;
     }
@@ -478,6 +584,16 @@ export function iniciarImapListener() {
 
   const conectarMaestro = async () => {
     if (maestroPausadoPorAuth) return;
+    limpiarTimersMaestro();
+
+    if (clienteActivo) {
+      try {
+        clienteActivo.close();
+      } catch {
+        // Ignorar
+      }
+      clienteActivo = null;
+    }
 
     const client = new ImapFlow({
       host: imapHost,
@@ -485,43 +601,56 @@ export function iniciarImapListener() {
       secure: imapSecure,
       auth: { user: imapUser, pass: imapPass },
       logger: false,
+      connectionTimeout: 15000,
     });
+    clienteActivo = client;
 
     client.on('error', (err) => {
-      if (!esErrorAutenticacionImap(err)) {
+      if (esErrorAutenticacionImap(err)) return;
+      if (esErrorConexionImap(err)) {
+        console.warn(`⚠️  [IMAP Maestro] Desconexión temporal (${err.message}). Reconectando en 30s...`);
+        programarReconexionMaestro();
+      } else {
         console.error('⚠️  [IMAP Maestro]:', err.message);
       }
     });
+
     client.on('close', () => {
-      if (timerRevision) clearInterval(timerRevision);
-      if (!maestroPausadoPorAuth) {
-        setTimeout(conectarMaestro, REINTENTO_CONEXION_MS).unref();
+      if (clienteActivo === client) {
+        clienteActivo = null;
+        programarReconexionMaestro();
       }
     });
 
     try {
       await client.connect();
+      if (client.usable !== true) {
+        programarReconexionMaestro();
+        return;
+      }
       console.log(`📨 [IMAP Maestro] Conectado a ${imapHost}:${imapPort} (${imapUser})`);
       await ejecutarBarridoMaestro(client);
-      client.on('exists', () => ejecutarBarridoMaestro(client));
-      timerRevision = setInterval(
-        () => ejecutarBarridoMaestro(client),
-        INTERVALO_REVISION_GLOBAL_MS
-      );
+      client.on('exists', () => {
+        ejecutarBarridoMaestro(client).catch(() => {});
+      });
+      timerRevision = setInterval(() => {
+        ejecutarBarridoMaestro(client).catch(() => {});
+      }, INTERVALO_REVISION_GLOBAL_MS);
       timerRevision.unref();
     } catch (err) {
       if (esErrorAutenticacionImap(err)) {
         maestroPausadoPorAuth = true;
+        limpiarTimersMaestro();
         console.error(
           `❌ [IMAP Maestro] Credenciales rechazadas para ${imapUser}. Revisá la Contraseña de Aplicación (IMAP_PASS) en .env. Se detienen los reintentos para no saturar los logs.`
         );
       } else {
-        console.error(`❌ [IMAP Maestro] Error: ${err.message}. Reintentando...`);
-        setTimeout(conectarMaestro, REINTENTO_CONEXION_MS).unref();
+        console.warn(`⚠️  [IMAP Maestro] Sin conexión (${err.message}). Reintentando en 30s...`);
+        programarReconexionMaestro();
       }
     }
   };
 
-  conectarMaestro();
+  conectarMaestro().catch(() => {});
   return { activo: true, modoPorDojo: true };
 }

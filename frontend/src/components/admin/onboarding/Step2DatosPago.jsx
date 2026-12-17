@@ -22,7 +22,7 @@ export default function Step2DatosPago({ form, onChange }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-extrabold text-slate-900">¿Dónde recibís los pagos?</h2>
+        <h2 className="text-lg font-extrabold text-slate-900">{reg.textos.dondeRecibesPagos}</h2>
         <p className="mt-0.5 text-xs text-slate-500">
           Estos son los datos exactos que verán tus alumnos al momento de pagar su mensualidad.
         </p>

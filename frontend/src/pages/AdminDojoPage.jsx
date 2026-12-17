@@ -559,7 +559,9 @@ export default function AdminDojoPage() {
               Configuración del Dojo
             </h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              Seguí estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.
+              {dojo?.pais === 'AR'
+                ? 'Seguí estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.'
+                : 'Sigue estos 4 pasos simples para dejar tu academia cobrando y verificando pagos sola.'}
             </p>
           </div>
           <ConfiguracionDojoTab

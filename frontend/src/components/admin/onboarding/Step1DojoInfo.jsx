@@ -1,13 +1,14 @@
 import { Building2, MessageCircle, User } from 'lucide-react';
-import { REGIONAL_CONFIG } from '../../../utils/regionalConfig.js';
+import { REGIONAL_CONFIG, getRegionalConfig } from '../../../utils/regionalConfig.js';
 
 export default function Step1DojoInfo({ form, onChange, onCambiarPais }) {
   const esArgentina = form.pais === 'AR';
+  const reg = getRegionalConfig(form.pais);
 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-extrabold text-slate-900">Contanos sobre tu Dojo</h2>
+        <h2 className="text-lg font-extrabold text-slate-900">{reg.textos.contanosDojo}</h2>
         <p className="mt-0.5 text-xs text-slate-500">
           Con estos datos personalizamos tus mensajes de cobro y el portal para tus alumnos.
         </p>
@@ -97,8 +98,7 @@ export default function Step1DojoInfo({ form, onChange, onCambiarPais }) {
             />
           </div>
           <p className="mt-1 text-[11px] text-slate-500">
-            Tus alumnos verán un botón para escribirte directo si tienen dudas, y vos podrás enviarles
-            recordatorios en 1 clic.
+            {reg.textos.ayudaWhatsappDojo}
           </p>
         </div>
       </div>

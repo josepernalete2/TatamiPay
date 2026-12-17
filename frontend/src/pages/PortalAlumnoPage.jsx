@@ -171,7 +171,12 @@ export default function PortalAlumnoPage() {
 
     setEnviando(true);
     try {
-      const montoEnviar = equivalenciaBs ? equivalenciaBs.montoVes : cuotaSeleccionada.montoEsperado;
+      const montoEnviar =
+        pais === 'VE'
+          ? (cuotaSeleccionada.montoLocalCalculado ??
+            equivalenciaBs?.montoVes ??
+            cuotaSeleccionada.montoEsperado)
+          : cuotaSeleccionada.montoEsperado;
       let payload;
 
       if (archivoComprobante) {

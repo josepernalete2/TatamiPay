@@ -4,6 +4,17 @@ import { iniciarImapListener } from './services/imapListener.service.js';
 import { iniciarCronMensual } from './jobs/mensual.job.js';
 import { sincronizarTasas } from './services/tasas.service.js';
 
+// Manejadores globales para evitar que fallos temporales de red/IMAP detengan Express
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? `${reason.message} (${reason.code || 'sin código'})` : String(reason);
+  console.error(`⚠️  [Servidor] Promesa rechazada no capturada (Express sigue activo): ${msg}`);
+});
+
+process.on('uncaughtException', (err) => {
+  const msg = err instanceof Error ? `${err.message} (${err.code || 'sin código'})` : String(err);
+  console.error(`⚠️  [Servidor] Excepción no capturada (Express sigue activo): ${msg}`);
+});
+
 const PORT = Number(process.env.PORT) || 4000;
 
 app.listen(PORT, () => {

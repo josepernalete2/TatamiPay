@@ -406,6 +406,57 @@ export async function ejecutarConciliacionManual(req, res, next) {
   }
 }
 
+const BANCOS_POR_PAIS = {
+  VE: [
+    '0102 - Banco de Venezuela (BDV)',
+    '0134 - Banesco',
+    '0105 - Banco Mercantil',
+    '0108 - BBVA Provincial',
+    '0172 - Bancamiga',
+    '0191 - Banco Nacional de Crédito (BNC)',
+    '0174 - Banplus',
+    '0115 - Banco Exterior',
+    '0175 - Banco Bicentenario',
+    '0163 - Banco del Tesoro',
+    '0151 - BFC (Banco Fondo Común)',
+    '0128 - Banco Caroní',
+    '0171 - Banco Activo',
+    '0114 - Bancaribe',
+    '0156 - 100% Banco',
+    '0138 - Banco Plaza',
+    '0137 - Sofitasa',
+    '0169 - Mi Banco',
+    '0157 - DelSur',
+    '0168 - Bancrecer',
+  ],
+  AR: [
+    'Mercado Pago',
+    'Banco Galicia',
+    'Banco Santander',
+    'BBVA Argentina',
+    'Banco Macro',
+    'Banco Nación (BNA)',
+    'Banco Provincia',
+    'Banco Ciudad',
+    'Brubank',
+    'Ualá',
+    'Naranja X',
+    'Personal Pay',
+    'Banco ICBC',
+    'Banco HSBC',
+    'Banco Patagonia',
+    'Banco Supervielle',
+    'Banco Credicoop',
+  ],
+};
+
+function bancoPerteneceAPais(banco, pais) {
+  if (!banco) return false;
+  const lista = BANCOS_POR_PAIS[pais === 'AR' ? 'AR' : 'VE'] || [];
+  const norm = String(banco).trim().toLowerCase();
+  return lista.some((b) => b.toLowerCase() === norm || b.toLowerCase().includes(norm));
+}
+
 /**
  * PATCH /api/dojos/:slugDojo/config
  * Permite al dueño/a del dojo actualizar los parámetros comerciales y bancarios de su academia.
@@ -415,6 +466,11 @@ export async function actualizarConfiguracionDojo(req, res, next) {
     const { dojo } = req;
     const body = req.body || {};
     const data = {};
+
+    const paisAnterior = dojo.pais === 'AR' ? 'AR' : 'VE';
+    const paisFinal =
+      body.pais !== undefined ? String(body.pais).trim().toUpperCase() : paisAnterior;
+    const cambioDePais = body.pais !== undefined && paisFinal !== paisAnterior;
 
     if (body.nombre !== undefined) {
       const nombreLimpio = String(body.nombre).trim();
@@ -446,9 +502,6 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       data.onboardingCompletado = Boolean(body.onboardingCompletado);
     }
 
-    const paisFinal =
-      body.pais !== undefined ? String(body.pais).trim().toUpperCase() : dojo.pais;
-
     if (body.pais !== undefined) {
       if (!['VE', 'AR'].includes(paisFinal)) {
         return res.status(400).json({
@@ -457,6 +510,32 @@ export async function actualizarConfiguracionDojo(req, res, next) {
         });
       }
       data.pais = paisFinal;
+
+      // Limpieza estricta al cambiar de país para no mezclar bancos, monedas ni etiquetas
+      if (cambioDePais) {
+        if (paisFinal === 'AR') {
+          data.moneda = 'ARS';
+          data.identificadorFiscalLabel = 'DNI / CUIT / CUIL';
+          data.datosTransferenciaLabel = 'Alias / CBU / CVU';
+          data.datosPagoMovil = null;
+          data.pagoMovilBanco = null;
+          data.pagoMovilTelefono = null;
+          data.pagoMovilCedula = null;
+          data.tasaBcv = null;
+          data.tasaEuro = null;
+        } else {
+          data.moneda = 'USD';
+          data.identificadorFiscalLabel = 'Cédula / RIF';
+          data.datosTransferenciaLabel = 'Pago Móvil / Cuenta Bancaria';
+          data.cbuCvu = '';
+        }
+
+        const bancoEvaluar =
+          body.bancoPrincipal !== undefined ? body.bancoPrincipal : dojo.bancoPrincipal;
+        if (!bancoPerteneceAPais(bancoEvaluar, paisFinal)) {
+          data.bancoPrincipal = BANCOS_POR_PAIS[paisFinal][0];
+        }
+      }
     }
 
     if (body.moneda !== undefined) {
@@ -525,7 +604,10 @@ export async function actualizarConfiguracionDojo(req, res, next) {
     }
 
     if (body.bancoPrincipal !== undefined) {
-      data.bancoPrincipal = String(body.bancoPrincipal).trim();
+      const bancoLimpio = String(body.bancoPrincipal).trim();
+      data.bancoPrincipal = bancoPerteneceAPais(bancoLimpio, paisFinal)
+        ? bancoLimpio
+        : BANCOS_POR_PAIS[paisFinal][0];
     }
 
     if (body.emailReceptor !== undefined) {
@@ -894,10 +976,10 @@ export async function obtenerDashboardResumido(req, res, next) {
         whatsappChatDirectoUrl: construirWhatsappChatDirectoUrl(alumno.telefono),
       };
 
-      // Bloque 1: Alertas anti-fraude (ALERTA_NO_ENCONTRADO / ALERTA_DUPLICADO)
+      // Bloque 1: Alertas anti-fraude (ALERTA_NO_ENCONTRADO / ALERTA_DUPLICADO / ALERTA_MONTO_DIFERENTE)
       if (
         cuota?.estado !== 'PAGADA' &&
-        ['ALERTA_NO_ENCONTRADO', 'ALERTA_DUPLICADO'].includes(estadoVerif)
+        ['ALERTA_NO_ENCONTRADO', 'ALERTA_DUPLICADO', 'ALERTA_MONTO_DIFERENTE'].includes(estadoVerif)
       ) {
         const aviso = alertaPagoNoVerificado({
           dojo,

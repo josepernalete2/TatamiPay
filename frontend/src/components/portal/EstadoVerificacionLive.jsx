@@ -11,7 +11,7 @@ import {
 import api from '../../services/api.js';
 import { formatCurrency, formatearFechaAR, formatearPeriodo } from '../../utils/formatters.js';
 
-const DURACION_POLLING_SEGUNDOS = 60;
+const DURACION_POLLING_SEGUNDOS = 20;
 const INTERVALO_POLLING_MS = 5000;
 
 export default function EstadoVerificacionLive({
@@ -187,6 +187,47 @@ export default function EstadoVerificacionLive({
     );
   }
 
+  // 2b. ALERTA_MONTO_DIFERENTE -> Referencia encontrada, pero monto no coincide
+  if (estado === 'ALERTA_MONTO_DIFERENTE') {
+    return (
+      <div className="space-y-4 text-center">
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 space-y-3">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-white shadow-md shadow-amber-500/30">
+            <AlertTriangle className="h-8 w-8" />
+          </div>
+          <h2 className="text-lg font-extrabold text-amber-950">
+            El monto transferido no coincide
+          </h2>
+          <p className="text-xs leading-relaxed text-amber-900">
+            {motivoRechazo ||
+              'Encontramos tu referencia en el banco, pero el monto recibido es distinto al valor de la cuota. Revisa tu comprobante o comunícate con tu dojo.'}
+          </p>
+        </div>
+
+        {urlWhatsappDojo && (
+          <a
+            href={urlWhatsappDojo}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 transition"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>Aclarar por WhatsApp con el Dojo</span>
+          </a>
+        )}
+
+        <button
+          type="button"
+          onClick={onCorregirReferencia}
+          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+        >
+          <RotateCcw className="h-4 w-4" />
+          <span>Corregir referencia</span>
+        </button>
+      </div>
+    );
+  }
+
   // 3. RECHAZADO -> Permite volver a reportar
   if (estado === 'RECHAZADO') {
     return (
@@ -213,7 +254,7 @@ export default function EstadoVerificacionLive({
     );
   }
 
-  // 4. TIMEOUT 60 SEGUNDOS (sigue EN_VERIFICACION) -> Mensaje tranquilo
+  // 4. TIMEOUT 20 SEGUNDOS (sigue EN_VERIFICACION) -> Detener spinner y mostrar mensaje claro
   if (timeoutCumplido || estado === 'ALERTA_NO_ENCONTRADO') {
     return (
       <div className="space-y-4 text-center">
@@ -223,8 +264,8 @@ export default function EstadoVerificacionLive({
           </div>
           <h2 className="text-lg font-extrabold text-amber-950">Recibimos tu reporte</h2>
           <p className="text-xs leading-relaxed text-amber-900">
-            Apenas el banco confirme la transferencia, te avisaremos por WhatsApp y tu cuota quedará
-            al día automáticamente.
+            Recibimos tu reporte. Estamos esperando confirmación del banco; puedes cerrar esta
+            pantalla sin problema.
           </p>
         </div>
 

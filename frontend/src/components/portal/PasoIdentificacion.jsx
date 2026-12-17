@@ -39,7 +39,7 @@ export default function PasoIdentificacion({
               Paso 1 de 2
             </span>
             <h2 className="mt-2 text-lg font-extrabold text-slate-900 leading-snug">
-              Ingresá tu {reg.documentoCorto} para ver tu cuota
+              {reg.textos.ingresaDocumento}
             </h2>
             <p className="mt-0.5 text-xs text-slate-500">
               Sin contraseñas ni descargas. Solo tu número de documento.
@@ -121,13 +121,29 @@ export default function PasoIdentificacion({
               <div>
                 <p className="text-2xl font-black text-slate-900 tracking-tight">
                   {formatCurrency(cuotaSeleccionada.montoEsperado, moneda, pais)}
+                  {pais === 'VE' && moneda === 'USD' ? ' USD' : ''}
                 </p>
-                {equivalenciaBs && (
+                {pais === 'VE' && (cuotaSeleccionada.montoLocalCalculado || equivalenciaBs) && (
                   <p className="mt-0.5 text-sm font-extrabold text-emerald-700">
-                    Equivalente: {formatCurrency(equivalenciaBs.montoVes, 'VES', 'VE')}
-                    <span className="block text-[11px] font-medium text-emerald-800/80">
-                      {equivalenciaBs.etiquetaTasa}
-                    </span>
+                    ≈{' '}
+                    {formatCurrency(
+                      cuotaSeleccionada.montoLocalCalculado ?? equivalenciaBs.montoVes,
+                      'VES',
+                      'VE'
+                    )}{' '}
+                    {reg.textos.aTasaBcv}
+                    {(cuotaSeleccionada.tasaAplicada?.valor || equivalenciaBs?.etiquetaTasa) && (
+                      <span className="block text-[11px] font-medium text-emerald-800/80">
+                        {cuotaSeleccionada.tasaAplicada?.valor
+                          ? `${cuotaSeleccionada.tasaAplicada.nombre}: Bs. ${Number(
+                              cuotaSeleccionada.tasaAplicada.valor
+                            ).toLocaleString('es-VE', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 4,
+                            })}`
+                          : equivalenciaBs.etiquetaTasa}
+                      </span>
+                    )}
                   </p>
                 )}
               </div>
@@ -154,9 +170,7 @@ export default function PasoIdentificacion({
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center space-y-2">
               <CheckCircle2 className="h-10 w-10 text-emerald-600 mx-auto" />
               <h3 className="text-base font-extrabold text-emerald-950">¡Estás al día!</h3>
-              <p className="text-xs text-emerald-800">
-                No tenés cuotas pendientes en este momento. ¡Nos vemos en el tatami!
-              </p>
+              <p className="text-xs text-emerald-800">{reg.textos.estasAlDiaDesc}</p>
             </div>
           )}
         </div>

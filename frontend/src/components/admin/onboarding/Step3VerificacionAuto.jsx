@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '../../../services/api.js';
 import { useToast } from '../../../context/ToastContext.jsx';
+import { getRegionalConfig } from '../../../utils/regionalConfig.js';
 
 export default function Step3VerificacionAuto({
   dojo,
@@ -23,6 +24,7 @@ export default function Step3VerificacionAuto({
   onConfigActualizada,
 }) {
   const { showToast } = useToast();
+  const reg = getRegionalConfig(form?.pais || dojo?.pais || 'VE');
   const [conectandoGoogle, setConectandoGoogle] = useState(false);
   const [sincronizandoAhora, setSincronizandoAhora] = useState(false);
   const [desconectando, setDesconectando] = useState(false);
@@ -119,10 +121,7 @@ export default function Step3VerificacionAuto({
     <div className="space-y-5">
       <div>
         <h2 className="text-lg font-extrabold text-slate-900">Verificación automática de pagos</h2>
-        <p className="mt-0.5 text-xs text-slate-500">
-          Conectá el correo donde te avisa tu banco para confirmar las cuotas de tus alumnos sin
-          revisar comprobantes uno por uno.
-        </p>
+        <p className="mt-0.5 text-xs text-slate-500">{reg.textos.conectaCorreoDesc}</p>
       </div>
 
       {/* TARJETA PRINCIPAL: CONEXIÓN CON GOOGLE EN 1 CLIC */}
@@ -200,9 +199,7 @@ export default function Step3VerificacionAuto({
           </div>
 
           <div className="space-y-1">
-            <h3 className="text-base font-extrabold text-slate-900">
-              Conectá tu Gmail en 1 clic
-            </h3>
+            <h3 className="text-base font-extrabold text-slate-900">{reg.textos.conectaGmail}</h3>
             <p className="text-xs text-slate-600 max-w-md mx-auto">
               Solo leeremos los avisos de transferencia de tu banco para confirmar pagos
               automáticamente.
@@ -227,7 +224,7 @@ export default function Step3VerificacionAuto({
 
           <p className="text-[11px] text-slate-400 inline-flex items-center justify-center gap-1">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            Acceso de solo lectura · Podés desconectarlo cuando quieras
+            {reg.textos.desconectarCuandoQuieras}
           </p>
         </div>
       )}
@@ -239,7 +236,7 @@ export default function Step3VerificacionAuto({
           onClick={() => setMostrarAlternativa((v) => !v)}
           className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
         >
-          <span>¿Usás Outlook, Hotmail o correo corporativo? Ver opción alternativa</span>
+          <span>{reg.textos.opcionAlternativaCorreo}</span>
           {mostrarAlternativa ? (
             <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
           ) : (
@@ -287,16 +284,14 @@ export default function Step3VerificacionAuto({
 
               <ol className="space-y-2 text-xs text-slate-300">
                 <li>
-                  <strong className="text-white">1.</strong> Abrí tu correo y entrá a{' '}
+                  <strong className="text-white">1.</strong> {reg.textos.pasoReenvio1}{' '}
                   <strong className="text-white">Configuración → Reglas / Reenvío</strong>.
                 </li>
                 <li>
-                  <strong className="text-white">2.</strong> Creá una regla para reenviar los avisos
-                  de tu banco hacia el correo que copiaste arriba.
+                  <strong className="text-white">2.</strong> {reg.textos.pasoReenvio2}
                 </li>
                 <li>
-                  <strong className="text-white">3.</strong> Guardá la regla y los pagos entrarán
-                  automáticamente a tu panel.
+                  <strong className="text-white">3.</strong> {reg.textos.pasoReenvio3}
                 </li>
               </ol>
             </div>
