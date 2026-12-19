@@ -196,6 +196,14 @@ function generarSlugBase(texto = '') {
  */
 export async function registrarDojoPublico(req, res, next) {
   try {
+    if (process.env.ALLOW_PUBLIC_REGISTRATION !== 'true') {
+      return res.status(403).json({
+        ok: false,
+        error:
+          'El registro público está deshabilitado durante la fase Beta. Solicita acceso directamente con el administrador.',
+      });
+    }
+
     const body = req.body || {};
     const nombreDojo = String(body.nombreDojo || '').trim();
     const nombreAdmin = String(body.nombreAdmin || '').trim();

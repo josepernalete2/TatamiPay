@@ -6,12 +6,16 @@ import {
   Check,
   CheckCircle2,
   Lock,
+  Mail,
+  MessageCircle,
+  Play,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { CONTACTO_BETA } from '../utils/contactoBeta.js';
 
 const BANCOS_COMPATIBLES = [
   '🇻🇪 Pago Móvil / BCV',
@@ -84,8 +88,11 @@ export default function LandingPage() {
               Cómo funciona
             </a>
             <a href="#precios" className="transition hover:text-white">
-              Plan comercial
+              Acceso Beta
             </a>
+            <Link to="/demo" className="transition hover:text-emerald-400">
+              Demo Beta
+            </Link>
           </nav>
 
           <div className="flex items-center gap-3">
@@ -100,10 +107,11 @@ export default function LandingPage() {
             ) : (
               <>
                 <Link
-                  to="/registro"
+                  to="/demo"
                   className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
                 >
-                  <span>Registrar mi Dojo</span>
+                  <Play className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Ver Demo Beta</span>
                 </Link>
                 <Link
                   to="/login"
@@ -150,31 +158,33 @@ export default function LandingPage() {
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3.5">
-              <Link
-                to={usuario ? rutaPanelAutenticado : '/registro'}
-                className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
-              >
-                <span>{usuario ? 'Abrir Panel de mi Dojo' : 'Crear mi Dojo gratis'}</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-
-              {!usuario && (
+              {usuario ? (
                 <Link
-                  to="/login"
-                  className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/80 px-6 py-3.5 text-sm font-bold text-white transition hover:border-slate-500 hover:bg-slate-800"
+                  to={rutaPanelAutenticado}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
                 >
-                  <Lock className="h-4 w-4 text-emerald-400" />
-                  <span>Iniciar Sesión</span>
+                  <span>Abrir Panel de mi Dojo</span>
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
+              ) : (
+                <a
+                  href={CONTACTO_BETA.whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Solicitar acceso por WhatsApp</span>
+                </a>
               )}
 
-              <a
-                href="#beneficios"
-                className="inline-flex items-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/40 px-5 py-3.5 text-sm font-semibold text-slate-300 transition hover:border-slate-600 hover:text-white"
+              <Link
+                to="/demo"
+                className="inline-flex items-center gap-2 rounded-2xl border border-slate-700 bg-slate-900/80 px-6 py-3.5 text-sm font-bold text-white transition hover:border-emerald-500/60 hover:bg-slate-800"
               >
-                <Smartphone className="h-4 w-4 text-emerald-400" />
-                <span>Cómo funciona</span>
-              </a>
+                <Play className="h-4 w-4 text-emerald-400" />
+                <span>Ver Demo Beta</span>
+              </Link>
             </div>
 
             {/* Tira de Bancos y Billeteras VE + AR */}
@@ -289,15 +299,15 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Sección Plan Comercial Transparente */}
+      {/* Sección Acceso Beta por Invitación */}
       <section id="precios" className="border-t border-slate-200 bg-slate-50 py-20">
         <div className="mx-auto max-w-4xl px-4 sm:px-6">
           <div className="text-center">
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-600">
-              Precio simple, sin comisiones por transferencia
+              Acceso Beta por invitación · Sin comisiones por transferencia
             </span>
             <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-              Un único plan pensado para que se pague solo con una cuota recuperada
+              Activa tu academia directamente con acompañamiento personalizado
             </h2>
           </div>
 
@@ -306,10 +316,10 @@ export default function LandingPage() {
               <div className="p-8 lg:col-span-7 sm:p-10">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Plan Academia Pro</span>
+                  <span>Acceso Beta Privada</span>
                 </div>
                 <h3 className="mt-3 text-xl font-extrabold text-slate-900">
-                  Gestión ilimitada de alumnos y conciliación automática
+                  Configuración guiada 1 a 1 y conciliación automática lista en minutos
                 </h3>
                 <p className="mt-2 text-sm text-slate-600">
                   El dinero va directo del alumno a tu banco, Pago Móvil, Zelle, Binance Pay o
@@ -329,23 +339,35 @@ export default function LandingPage() {
 
               <div className="flex flex-col justify-center border-t border-slate-100 bg-[#0F172A] p-8 text-center text-white lg:col-span-5 lg:border-l lg:border-t-0 sm:p-10">
                 <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                  Suscripción mensual fija
+                  Fase Beta por invitación
                 </p>
-                <div className="mt-3 flex items-baseline justify-center gap-1">
-                  <span className="text-4xl font-extrabold tracking-tight text-white">USD 29</span>
-                  <span className="text-sm font-medium text-slate-400">/ mes</span>
+                <div className="mt-3">
+                  <span className="text-3xl font-extrabold tracking-tight text-white">
+                    Activación Directa
+                  </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-400">
-                  Por academia · Sin límite de alumnos ni profesores
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Escríbenos por WhatsApp, te activamos tu dojo con soporte personalizado y sin
+                  límite de alumnos.
                 </p>
 
                 <div className="mt-7 space-y-3">
-                  <Link
-                    to={usuario ? rutaPanelAutenticado : '/registro'}
+                  <a
+                    href={CONTACTO_BETA.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 py-3.5 text-sm font-extrabold text-slate-950 shadow-md transition hover:bg-emerald-400"
                   >
-                    <span>{usuario ? 'Acceder al Panel' : 'Crear mi Dojo gratis'}</span>
-                    <ArrowRight className="h-4 w-4" />
+                    <MessageCircle className="h-4 w-4" />
+                    <span>Solicitar acceso por WhatsApp</span>
+                  </a>
+
+                  <Link
+                    to="/demo"
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-700 bg-slate-900 px-5 py-3 text-xs font-bold text-white transition hover:border-slate-500 hover:bg-slate-800"
+                  >
+                    <Play className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Ver Demo Beta interactiva</span>
                   </Link>
                 </div>
               </div>
@@ -356,14 +378,38 @@ export default function LandingPage() {
 
       {/* Footer comercial */}
       <footer className="border-t border-slate-200 bg-white py-8">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 sm:flex-row sm:px-6">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-slate-900">TatamiPay</span>
-            <span>· Plataforma SaaS de Cobranza y Conciliación para Dojos en Venezuela y Argentina</span>
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs text-slate-500 md:flex-row sm:px-6">
+          <div className="flex flex-col items-center gap-1 md:items-start">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-900">TatamiPay</span>
+              <span>· Cobranza y Conciliación para Dojos en Venezuela y Argentina</span>
+            </div>
+            <p className="text-slate-500">
+              Desarrollado por <strong className="text-slate-800">{CONTACTO_BETA.nombre}</strong>
+            </p>
           </div>
-          <div className="flex items-center gap-5">
+
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href={CONTACTO_BETA.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-800 transition hover:bg-emerald-100"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+              <span>{CONTACTO_BETA.whatsappDisplay}</span>
+            </a>
+
+            <a
+              href={CONTACTO_BETA.mailtoUrl}
+              className="inline-flex items-center gap-1.5 font-semibold text-slate-700 transition hover:text-emerald-600"
+            >
+              <Mail className="h-3.5 w-3.5 text-slate-400" />
+              <span>{CONTACTO_BETA.email}</span>
+            </a>
+
             <Link to="/login" className="font-semibold text-slate-700 hover:text-emerald-600">
-              Acceso Clientes y SuperAdmin
+              Iniciar Sesión
             </Link>
           </div>
         </div>

@@ -3,18 +3,15 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
-  KeyRound,
   Loader2,
   Lock,
   Mail,
-  Shield,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { CONTACTO_BETA } from '../utils/contactoBeta.js';
 
 export default function LoginPage() {
   const { usuario, cargandoAuth, iniciarSesion } = useAuth();
@@ -26,7 +23,6 @@ export default function LoginPage() {
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [mostrarAccesosDemo, setMostrarAccesosDemo] = useState(false);
 
   if (!cargandoAuth && usuario) {
     const destino =
@@ -65,12 +61,6 @@ export default function LoginPage() {
     } finally {
       setEnviando(false);
     }
-  };
-
-  const completarCredencialesSuperAdmin = () => {
-    setEmail('admin@tatamipay.com');
-    setPassword('Admin123!');
-    setErrorMsg('');
   };
 
   return (
@@ -121,7 +111,7 @@ export default function LoginPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="usuario@tatamipay.com"
+                  placeholder="tu@correo.com"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-10 pr-3.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -169,58 +159,17 @@ export default function LoginPage() {
             </button>
 
             <p className="pt-1 text-center text-xs text-slate-500">
-              ¿Querés registrar tu propio dojo?{' '}
-              <Link to="/registro" className="font-bold text-emerald-700 hover:underline">
-                Creá tu cuenta gratis
-              </Link>
+              ¿Aún no tienes cuenta?{' '}
+              <a
+                href={CONTACTO_BETA.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-emerald-700 hover:underline"
+              >
+                Solicita acceso por WhatsApp
+              </a>
             </p>
           </form>
-
-          {/* Acceso rápido exclusivo de SuperAdmin */}
-          <div className="border-t border-slate-100 bg-slate-50/70 px-8 py-4">
-            <button
-              type="button"
-              onClick={() => setMostrarAccesosDemo((v) => !v)}
-              className="flex w-full items-center justify-between text-xs font-semibold text-slate-500 transition hover:text-slate-800"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-                <span>Accesos rápidos de demostración</span>
-              </span>
-              {mostrarAccesosDemo ? (
-                <ChevronUp className="h-4 w-4" />
-              ) : (
-                <ChevronDown className="h-4 w-4" />
-              )}
-            </button>
-
-            {mostrarAccesosDemo && (
-              <div className="mt-3 space-y-2 animate-fade-in">
-                <button
-                  type="button"
-                  onClick={completarCredencialesSuperAdmin}
-                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left text-xs transition hover:border-emerald-500 hover:bg-emerald-50/40"
-                >
-                  <div>
-                    <p className="flex items-center gap-1 font-bold text-slate-900">
-                      <Shield className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>SuperAdmin (Administrador de la Plataforma)</span>
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-500">
-                      admin@tatamipay.com · Admin123!
-                    </p>
-                  </div>
-                  <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                    Completar
-                  </span>
-                </button>
-                <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-                  Ingresá como SuperAdmin para crear desde cero los dojos (en modalidad Venezuela o
-                  Argentina) y generar los usuarios de sus dueños.
-                </p>
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </div>

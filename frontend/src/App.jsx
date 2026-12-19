@@ -3,6 +3,7 @@ import { ToastProvider } from './context/ToastContext.jsx';
 import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import LandingPage from './pages/LandingPage.jsx';
+import DemoBetaPage from './pages/DemoBetaPage.jsx';
 import LoginPage from './pages/LoginPage.jsx';
 import RegisterDojoPage from './pages/RegisterDojoPage.jsx';
 import AdminDojoPage from './pages/AdminDojoPage.jsx';
@@ -29,8 +30,9 @@ export default function App() {
         <AuthProvider>
           <div className="min-h-screen bg-slate-50 text-slate-900">
             <Routes>
-              {/* Portada Comercial B2B SaaS */}
+              {/* Portada Comercial B2B SaaS y Demo Beta Interactiva (solo lectura) */}
               <Route path="/" element={<LandingPage />} />
+              <Route path="/demo" element={<DemoBetaPage />} />
 
               {/* Autenticación y Auto-registro de Dojo */}
               <Route path="/login" element={<LoginPage />} />

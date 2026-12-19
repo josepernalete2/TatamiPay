@@ -1,34 +1,46 @@
+import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('🧹 Eliminando todos los registros previos de TatamiPay (0 dojos, 0 alumnos, 0 movimientos)...');
+  const isProd = process.env.NODE_ENV === 'production';
+  const email = (process.env.SUPERADMIN_EMAIL || (isProd ? '' : 'admin@tatamipay.com'))
+    .trim()
+    .toLowerCase();
+  const password = (process.env.SUPERADMIN_PASSWORD || (isProd ? '' : 'Admin123!')).trim();
+  const nombre = (process.env.SUPERADMIN_NOMBRE || 'SuperAdmin TatamiPay').trim();
 
-  await prisma.comprobanteAlumno.deleteMany();
-  await prisma.movimientoBancario.deleteMany();
-  await prisma.cuota.deleteMany();
-  await prisma.alumno.deleteMany();
-  await prisma.usuario.deleteMany();
-  await prisma.dojo.deleteMany();
+  if (!email || !password) {
+    throw new Error(
+      'En producción debes definir SUPERADMIN_EMAIL y SUPERADMIN_PASSWORD antes de ejecutar el seed.'
+    );
+  }
 
-  const superAdminHash = await bcrypt.hash('Admin123!', 10);
+  const passwordHash = await bcrypt.hash(password, 10);
 
-  await prisma.usuario.create({
-    data: {
-      nombre: 'SuperAdmin TatamiPay',
-      email: 'admin@tatamipay.com',
-      passwordHash: superAdminHash,
+  const superAdmin = await prisma.usuario.upsert({
+    where: { email },
+    update: {
+      nombre,
+      rol: 'SUPERADMIN',
+      dojoId: null,
+      activo: true,
+    },
+    create: {
+      nombre,
+      email,
+      passwordHash,
       rol: 'SUPERADMIN',
       dojoId: null,
       activo: true,
     },
   });
 
-  console.log('✅ Base de datos inicializada en limpio:');
-  console.log('   - Único usuario creado: SuperAdmin -> admin@tatamipay.com / Admin123!');
-  console.log('   - Dojos precargados: 0 (crealos manualmente desde /superadmin en modalidad VE o AR).');
+  console.log('✅ Seed completado (entorno limpio):');
+  console.log(`   - SuperAdmin asegurado (upsert): ${superAdmin.email}`);
+  console.log('   - Dojos precargados: 0');
 }
 
 main()
