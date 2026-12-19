@@ -28,6 +28,7 @@ export const CATALOGO_BANCOS_VE = [
   { nombre: 'Mi Banco', regex: /\b(mi\s+banco)\b/i },
   { nombre: 'DelSur', regex: /\b(delsur|banco\s+delsur)\b/i },
   { nombre: 'Bancrecer', regex: /\b(bancrecer)\b/i },
+  { nombre: 'Binance Pay', regex: /\b(binance\s*pay|binance)\b/i },
   { nombre: 'Zelle', regex: /\b(zelle|zellepay)\b|\bsent\s+you\s+\$[0-9]|\bZEL[A-Z0-9]{5,}\b/i },
 ];
 
@@ -57,6 +58,8 @@ export function extraerTelefonoPagoMovilVE(texto) {
 
 export function extraerCedulaRifVE(texto) {
   if (!texto) return null;
+
+  // 1. Con prefijo venezolano explícito (V-, E-, J-, P-, G-)
   const regexVe =
     /(?:c[eé]dula|ci|rif|documento|identificaci[oó]n|pagador|ordenante|origen)?\s*[:#-]?\s*\b([VEJPG])[-\s.]?(\d{1,3}(?:\.\d{3}){1,2}|\d{5,9})(?:[-\s.](\d))?\b/i;
   const matchVe = texto.match(regexVe);
@@ -68,14 +71,44 @@ export function extraerCedulaRifVE(texto) {
       return digitoRif ? `${letra}-${cuerpo}-${digitoRif}` : `${letra}-${cuerpo}`;
     }
   }
+
+  // 2. BDV Pago Móvil sin prefijo V- (ej. "Cedula: 18456789" o "Cédula: 18.456.789")
+  const regexSinPrefijo =
+    /(?:c[eé]dula|c\.?i\.?|documento(?:\s+de\s+identidad)?|identificaci[oó]n)\s*[:#-]?\s*(\d{1,3}(?:\.\d{3}){1,2}|\d{6,9})\b/i;
+  const matchSinPrefijo = texto.match(regexSinPrefijo);
+  if (matchSinPrefijo) {
+    const soloNum = matchSinPrefijo[1].replace(/\D/g, '');
+    if (soloNum.length >= 6 && soloNum.length <= 9) {
+      return soloNum;
+    }
+  }
+
   return null;
+}
+
+export function extraerZelleExtras(texto = '') {
+  if (!texto) return { memo: null, remitenteEmailDetectado: null };
+
+  const matchMemo = texto.match(/(?:memo|note|nota|concepto)\s*[:=-]\s*([^\n\r]{2,120})/i);
+  const memo = matchMemo?.[1] ? matchMemo[1].trim() : null;
+
+  const matchEmail = texto.match(
+    /(?:from|sender|remitente|email|correo|enviado\s+por)[^\n\r@]{0,50}?[\s:=-]([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\b/i
+  );
+  const matchEmailFallback =
+    matchEmail || texto.match(/\b([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\b/i);
+  const remitenteEmailDetectado = matchEmailFallback?.[1]
+    ? matchEmailFallback[1].trim().toLowerCase()
+    : null;
+
+  return { memo, remitenteEmailDetectado };
 }
 
 export function detectarMonedaVE(texto = '', monedaFallback = 'USD') {
   if (/\b(?:VES|Bol[ií]vares|Bs\.?\s*D?|Bs\.?\s*S?)\b|(?:^|\s)Bs\.?\s*[0-9]/i.test(texto)) {
     return 'VES';
   }
-  if (/\b(?:USD|US\$|U\$S|zelle|d[oó]lares)\b/i.test(texto)) {
+  if (/\b(?:USDT|USD|US\$|U\$S|zelle|binance\s*pay|d[oó]lares)\b/i.test(texto)) {
     return 'USD';
   }
   if (/\b(?:EUR|euros?)\b|€/i.test(texto)) {
@@ -88,8 +121,8 @@ export function detectarMonedaVE(texto = '', monedaFallback = 'USD') {
 }
 
 /**
- * Parser especializado para Venezuela (Banesco, Mercantil/Tpago, BDV, Bancamiga, BBVA Provincial, BNC, Zelle).
- * Devuelve el contrato estándar + metadatos de Pago Móvil (Cédula/RIF y teléfono origen).
+ * Parser especializado para Venezuela (Banesco, Mercantil/Tpago, BDV, Bancamiga, BBVA Provincial, BNC, Binance Pay, Zelle).
+ * Devuelve el contrato estándar + metadatos de Pago Móvil (Cédula/RIF y teléfono origen) y Zelle (memo/email).
  */
 export function parsearCorreoVE(textoCorreo, metadata = {}) {
   const textoLimpio = limpiarTextoCorreo(textoCorreo);
@@ -100,7 +133,10 @@ export function parsearCorreoVE(textoCorreo, metadata = {}) {
   const monto = extraerMontoCorreoUniversal(textoCombinado);
   const documentoFiscal = extraerCedulaRifVE(textoCombinado);
   const telefonoOrigen = extraerTelefonoPagoMovilVE(textoCombinado);
-  const titularOrigen = extraerRemitenteNombreUniversal(textoCombinado);
+  const zelleExtras =
+    bancoOrigen === 'Zelle' ? extraerZelleExtras(textoCombinado) : { memo: null, remitenteEmailDetectado: null };
+  const titularOrigen =
+    extraerRemitenteNombreUniversal(textoCombinado) || zelleExtras.remitenteEmailDetectado || null;
   const fecha = extraerFechaAcreditacionUniversal(textoCombinado, metadata.fechaRecibido, 'VE');
 
   const remitenteCuitCuil =
@@ -133,6 +169,8 @@ export function parsearCorreoVE(textoCorreo, metadata = {}) {
     remitenteCuitCuil,
     documentoFiscal,
     telefonoOrigen,
+    memo: zelleExtras.memo,
+    remitenteEmailDetectado: zelleExtras.remitenteEmailDetectado,
     fechaAcreditacion: fecha,
     textoLimpio,
   };

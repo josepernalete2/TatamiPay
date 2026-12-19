@@ -1,7 +1,18 @@
 import jwt from 'jsonwebtoken';
 import prisma from '../lib/prisma.js';
 
+export function validarConfiguracionJwt() {
+  const esProd = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const secretEnv = String(process.env.JWT_SECRET || '').trim();
+  if (esProd && !secretEnv) {
+    throw new Error(
+      'FATAL: JWT_SECRET es obligatorio cuando NODE_ENV=production. Definilo en las variables de entorno antes de iniciar TatamiPay.'
+    );
+  }
+}
+
 export function getJwtSecret() {
+  validarConfiguracionJwt();
   return process.env.JWT_SECRET || 'tatamipay_jwt_secret_argentina_2026_change_in_prod';
 }
 

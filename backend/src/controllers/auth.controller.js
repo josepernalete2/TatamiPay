@@ -12,11 +12,11 @@ function formatearUsuarioSesion(usuario) {
     dojoId: usuario.dojoId,
     dojo: usuario.dojo
       ? {
-          id: usuario.dojo.id,
-          nombre: usuario.dojo.nombre,
-          slug: usuario.dojo.slug,
-          activo: usuario.dojo.activo,
-        }
+        id: usuario.dojo.id,
+        nombre: usuario.dojo.nombre,
+        slug: usuario.dojo.slug,
+        activo: usuario.dojo.activo,
+      }
       : null,
   };
 }
@@ -110,6 +110,73 @@ export async function obtenerSesionActual(req, res) {
     ok: true,
     usuario: formatearUsuarioSesion(req.usuario),
   });
+}
+
+/**
+ * POST /api/auth/change-password
+ * Permite al usuario autenticado cambiar su propia contraseña validando la actual.
+ */
+export async function cambiarPassword(req, res, next) {
+  try {
+    const { passwordActual, passwordNueva } = req.body || {};
+
+    if (!passwordActual || !passwordNueva) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ingresa tu contraseña actual y la nueva contraseña.',
+      });
+    }
+
+    const nuevaStr = String(passwordNueva);
+    const actualStr = String(passwordActual);
+
+    if (nuevaStr.length < 8) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La nueva contraseña debe tener al menos 8 caracteres.',
+      });
+    }
+
+    if (nuevaStr === actualStr) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La nueva contraseña debe ser diferente a la actual.',
+      });
+    }
+
+    const usuarioDb = await prisma.usuario.findUnique({
+      where: { id: req.usuario.id },
+      select: { id: true, passwordHash: true, activo: true },
+    });
+
+    if (!usuarioDb || !usuarioDb.activo) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Tu cuenta no se encuentra activa.',
+      });
+    }
+
+    const actualValida = await bcrypt.compare(actualStr, usuarioDb.passwordHash);
+    if (!actualValida) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La contraseña actual es incorrecta.',
+      });
+    }
+
+    const nuevoHash = await bcrypt.hash(nuevaStr, 10);
+    await prisma.usuario.update({
+      where: { id: usuarioDb.id },
+      data: { passwordHash: nuevoHash },
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: 'Contraseña actualizada correctamente.',
+    });
+  } catch (error) {
+    return next(error);
+  }
 }
 
 function generarSlugBase(texto = '') {

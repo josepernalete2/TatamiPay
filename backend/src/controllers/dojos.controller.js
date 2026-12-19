@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma.js';
 import { conciliarPagos } from '../services/conciliacion.service.js';
 import { decryptSecret, encryptSecret } from '../utils/crypto.js';
+import { parseMontoSeguro } from '../utils/montos.js';
 import { probarConexionImap } from '../services/imapListener.service.js';
 import { sincronizarCuotasMensuales } from '../jobs/mensual.job.js';
 import {
@@ -20,6 +21,7 @@ import {
   procesarCallback,
   sincronizarCorreosGmail,
 } from '../services/gmailOAuth.service.js';
+import { obtenerUrlComprobante } from '../services/storage.service.js';
 
 /**
  * GET /api/dojos/:slugDojo/dashboard
@@ -81,88 +83,93 @@ export async function obtenerDashboardDojo(req, res, next) {
     let cantidadAlumnosPendientes = 0;
     let cantidadAlumnosEnRevision = 0;
 
-    const listaAlumnos = alumnos.map((alumno) => {
-      const cuotaMes = alumno.cuotas[0] || null;
-      const montoCuota = cuotaMes ? Number(cuotaMes.montoEsperado) : Number(dojo.cuotaMensualBase);
-      const estadoCuota = cuotaMes ? cuotaMes.estado : 'SIN_CUOTA_GENERADA';
+    const listaAlumnos = await Promise.all(
+      alumnos.map(async (alumno) => {
+        const cuotaMes = alumno.cuotas[0] || null;
+        const montoCuota = cuotaMes ? Number(cuotaMes.montoEsperado) : Number(dojo.cuotaMensualBase);
+        const estadoCuota = cuotaMes ? cuotaMes.estado : 'SIN_CUOTA_GENERADA';
 
-      if (cuotaMes) {
-        if (cuotaMes.estado === 'PAGADA') {
-          totalRecaudado += montoCuota;
-          cantidadAlumnosAlDia += 1;
-        } else if (cuotaMes.estado === 'VENCIDA') {
-          totalPendiente += montoCuota;
-          totalVencido += montoCuota;
-          cantidadAlumnosVencidos += 1;
-        } else if (cuotaMes.estado === 'EN_REVISION') {
-          totalPendiente += montoCuota;
-          totalEnRevision += montoCuota;
-          cantidadAlumnosPendientes += 1;
-          cantidadAlumnosEnRevision += 1;
-        } else if (cuotaMes.estado === 'PENDIENTE') {
-          totalPendiente += montoCuota;
-          cantidadAlumnosPendientes += 1;
+        if (cuotaMes) {
+          if (cuotaMes.estado === 'PAGADA') {
+            totalRecaudado += montoCuota;
+            cantidadAlumnosAlDia += 1;
+          } else if (cuotaMes.estado === 'VENCIDA') {
+            totalPendiente += montoCuota;
+            totalVencido += montoCuota;
+            cantidadAlumnosVencidos += 1;
+          } else if (cuotaMes.estado === 'EN_REVISION') {
+            totalPendiente += montoCuota;
+            totalEnRevision += montoCuota;
+            cantidadAlumnosPendientes += 1;
+            cantidadAlumnosEnRevision += 1;
+          } else if (cuotaMes.estado === 'PENDIENTE') {
+            totalPendiente += montoCuota;
+            cantidadAlumnosPendientes += 1;
+          }
         }
-      }
 
-      const ultimoComprobante = cuotaMes?.comprobantes?.[0] || null;
-      const movimientoConciliado = cuotaMes?.movimientosBancarios?.[0] || null;
-      const conversionCuota = cuotaMes
-        ? calcularConversionConTasas(montoCuota, dojo, tasasPais)
-        : null;
+        const ultimoComprobante = cuotaMes?.comprobantes?.[0] || null;
+        const movimientoConciliado = cuotaMes?.movimientosBancarios?.[0] || null;
+        const conversionCuota = cuotaMes
+          ? calcularConversionConTasas(montoCuota, dojo, tasasPais)
+          : null;
+        const archivoUrlResuelto = ultimoComprobante?.archivoUrl
+          ? await obtenerUrlComprobante(ultimoComprobante.archivoUrl)
+          : null;
 
-      return {
-        id: alumno.id,
-        nombreCompleto: alumno.nombreCompleto,
-        dni: alumno.dni,
-        telefono: alumno.telefono,
-        email: alumno.email,
-        titularesAlternativos: alumno.titularesAlternativos,
-        diaVencimientoEfectivo: alumno.diaVencimientoPersonal ?? dojo.diaVencimientoDefault,
-        diaVencimientoPersonal: alumno.diaVencimientoPersonal,
-        activo: alumno.activo,
-        cuotaActual: cuotaMes
-          ? {
-              id: cuotaMes.id,
-              mes: cuotaMes.mes,
-              anio: cuotaMes.anio,
-              montoEsperado: montoCuota,
-              montoLocalCalculado: conversionCuota?.montoLocalCalculado ?? null,
-              tasaAplicada: conversionCuota?.tasaAplicada ?? null,
-              estado: estadoCuota,
-              estadoVerificacion: cuotaMes.estadoVerificacion,
-              referenciaBancaria:
-                cuotaMes.referenciaBancaria || ultimoComprobante?.referenciaBancaria || null,
-              fechaLimiteReporte: cuotaMes.fechaLimiteReporte,
-              verificadoEn: cuotaMes.verificadoEn,
-              motivoRechazo: cuotaMes.motivoRechazo,
-              fechaPago: cuotaMes.fechaPago,
-              ultimoComprobante: ultimoComprobante
-                ? {
-                    id: ultimoComprobante.id,
-                    archivoUrl: ultimoComprobante.archivoUrl,
-                    montoDetectado: Number(ultimoComprobante.montoDetectado),
-                    numeroOperacionDetectado: ultimoComprobante.numeroOperacionDetectado,
-                    referenciaBancaria: ultimoComprobante.referenciaBancaria,
-                    estadoValidacion: ultimoComprobante.estadoValidacion,
-                    estadoVerificacion: ultimoComprobante.estadoVerificacion,
-                    motivoRechazo: ultimoComprobante.motivoRechazo,
-                    createdAt: ultimoComprobante.createdAt,
-                  }
-                : null,
-              movimientoConciliado: movimientoConciliado
-                ? {
-                    id: movimientoConciliado.id,
-                    bancoOrigen: movimientoConciliado.bancoOrigen,
-                    numeroOperacion: movimientoConciliado.numeroOperacion,
-                    remitenteNombre: movimientoConciliado.remitenteNombre,
-                    fechaAcreditacion: movimientoConciliado.fechaAcreditacion,
-                  }
-                : null,
-            }
-          : null,
-      };
-    });
+        return {
+          id: alumno.id,
+          nombreCompleto: alumno.nombreCompleto,
+          dni: alumno.dni,
+          telefono: alumno.telefono,
+          email: alumno.email,
+          titularesAlternativos: alumno.titularesAlternativos,
+          diaVencimientoEfectivo: alumno.diaVencimientoPersonal ?? dojo.diaVencimientoDefault,
+          diaVencimientoPersonal: alumno.diaVencimientoPersonal,
+          activo: alumno.activo,
+          cuotaActual: cuotaMes
+            ? {
+                id: cuotaMes.id,
+                mes: cuotaMes.mes,
+                anio: cuotaMes.anio,
+                montoEsperado: montoCuota,
+                montoLocalCalculado: conversionCuota?.montoLocalCalculado ?? null,
+                tasaAplicada: conversionCuota?.tasaAplicada ?? null,
+                estado: estadoCuota,
+                estadoVerificacion: cuotaMes.estadoVerificacion,
+                referenciaBancaria:
+                  cuotaMes.referenciaBancaria || ultimoComprobante?.referenciaBancaria || null,
+                fechaLimiteReporte: cuotaMes.fechaLimiteReporte,
+                verificadoEn: cuotaMes.verificadoEn,
+                motivoRechazo: cuotaMes.motivoRechazo,
+                fechaPago: cuotaMes.fechaPago,
+                ultimoComprobante: ultimoComprobante
+                  ? {
+                      id: ultimoComprobante.id,
+                      archivoUrl: archivoUrlResuelto,
+                      montoDetectado: Number(ultimoComprobante.montoDetectado),
+                      numeroOperacionDetectado: ultimoComprobante.numeroOperacionDetectado,
+                      referenciaBancaria: ultimoComprobante.referenciaBancaria,
+                      estadoValidacion: ultimoComprobante.estadoValidacion,
+                      estadoVerificacion: ultimoComprobante.estadoVerificacion,
+                      motivoRechazo: ultimoComprobante.motivoRechazo,
+                      createdAt: ultimoComprobante.createdAt,
+                    }
+                  : null,
+                movimientoConciliado: movimientoConciliado
+                  ? {
+                      id: movimientoConciliado.id,
+                      bancoOrigen: movimientoConciliado.bancoOrigen,
+                      numeroOperacion: movimientoConciliado.numeroOperacion,
+                      remitenteNombre: movimientoConciliado.remitenteNombre,
+                      fechaAcreditacion: movimientoConciliado.fechaAcreditacion,
+                    }
+                  : null,
+              }
+            : null,
+        };
+      })
+    );
 
     const totalEsperado = totalRecaudado + totalPendiente;
     const porcentajeCobranza =
@@ -339,28 +346,30 @@ export async function listarMovimientosYAlertas(req, res, next) {
       createdAt: m.createdAt,
     }));
 
-    const alertasDiscrepancias = comprobantesConAlerta.map((c) => ({
-      comprobanteId: c.id,
-      tipoAlerta:
-        c.estadoValidacion === 'DISCREPANCIA'
-          ? 'MONTO_DIFERENTE_AL_ACREDITADO'
-          : 'AGUARDANDO_IMPACTO_BANCARIO',
-      severidad: c.estadoValidacion === 'DISCREPANCIA' ? 'ALTA' : 'MEDIA',
-      estadoValidacion: c.estadoValidacion,
-      archivoUrl: c.archivoUrl,
-      montoDetectado: Number(c.montoDetectado),
-      numeroOperacionDetectado: c.numeroOperacionDetectado,
-      remitenteDetectado: c.remitenteDetectado,
-      fechaDetectada: c.fechaDetectada,
-      createdAt: c.createdAt,
-      alumno: c.alumno,
-      cuota: c.cuota
-        ? {
-            ...c.cuota,
-            montoEsperado: Number(c.cuota.montoEsperado),
-          }
-        : null,
-    }));
+    const alertasDiscrepancias = await Promise.all(
+      comprobantesConAlerta.map(async (c) => ({
+        comprobanteId: c.id,
+        tipoAlerta:
+          c.estadoValidacion === 'DISCREPANCIA'
+            ? 'MONTO_DIFERENTE_AL_ACREDITADO'
+            : 'AGUARDANDO_IMPACTO_BANCARIO',
+        severidad: c.estadoValidacion === 'DISCREPANCIA' ? 'ALTA' : 'MEDIA',
+        estadoValidacion: c.estadoValidacion,
+        archivoUrl: await obtenerUrlComprobante(c.archivoUrl),
+        montoDetectado: Number(c.montoDetectado),
+        numeroOperacionDetectado: c.numeroOperacionDetectado,
+        remitenteDetectado: c.remitenteDetectado,
+        fechaDetectada: c.fechaDetectada,
+        createdAt: c.createdAt,
+        alumno: c.alumno,
+        cuota: c.cuota
+          ? {
+              ...c.cuota,
+              montoEsperado: Number(c.cuota.montoEsperado),
+            }
+          : null,
+      }))
+    );
 
     const totalIngresosSinConciliar = movimientosFormateados
       .filter((m) => !m.conciliado)
@@ -554,8 +563,8 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       if (body.tasaBcv === null || body.tasaBcv === '') {
         data.tasaBcv = null;
       } else {
-        const tasa = Number(body.tasaBcv);
-        if (!Number.isFinite(tasa) || tasa <= 0) {
+        const tasa = parseMontoSeguro(body.tasaBcv, { decimales: 4 });
+        if (!tasa || tasa <= 0) {
           return res.status(400).json({ ok: false, error: 'La tasa BCV USD debe ser mayor a 0.' });
         }
         data.tasaBcv = tasa;
@@ -566,8 +575,8 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       if (body.tasaEuro === null || body.tasaEuro === '') {
         data.tasaEuro = null;
       } else {
-        const tasa = Number(body.tasaEuro);
-        if (!Number.isFinite(tasa) || tasa <= 0) {
+        const tasa = parseMontoSeguro(body.tasaEuro, { decimales: 4 });
+        if (!tasa || tasa <= 0) {
           return res.status(400).json({ ok: false, error: 'La tasa Euro BCV debe ser mayor a 0.' });
         }
         data.tasaEuro = tasa;
@@ -627,11 +636,11 @@ export async function actualizarConfiguracionDojo(req, res, next) {
     }
 
     if (body.cuotaMensualBase !== undefined) {
-      const monto = Number(body.cuotaMensualBase);
-      if (!Number.isFinite(monto) || monto <= 0) {
+      const monto = parseMontoSeguro(body.cuotaMensualBase, { decimales: 2 });
+      if (!monto || monto <= 0) {
         return res.status(400).json({
           ok: false,
-          error: 'El valor de la cuota mensual base debe ser un importe mayor a 0 ARS.',
+          error: 'El valor de la cuota mensual base debe ser un importe mayor a 0.',
         });
       }
       data.cuotaMensualBase = monto;
@@ -679,24 +688,35 @@ export async function actualizarConfiguracionDojo(req, res, next) {
     const mesActual = ahora.getMonth() + 1;
     const anioActual = ahora.getFullYear();
 
+    const cambioPrecioOMoneda =
+      data.cuotaMensualBase !== undefined ||
+      data.moneda !== undefined ||
+      data.pais !== undefined ||
+      data.tasaBcv !== undefined ||
+      data.tasaEuro !== undefined;
+
+    let cuotasActualizadas = 0;
+
     const dojoActualizado = await prisma.$transaction(async (tx) => {
       const actualizado = await tx.dojo.update({
         where: { id: dojo.id },
         data,
       });
 
-      if (body.actualizarCuotasPendientesMesActual && data.cuotaMensualBase !== undefined) {
-        await tx.cuota.updateMany({
+      if (cambioPrecioOMoneda && body.actualizarCuotasPendientesMesActual !== false) {
+        const resUpdate = await tx.cuota.updateMany({
           where: {
             dojoId: dojo.id,
             mes: mesActual,
             anio: anioActual,
             estado: { in: ['PENDIENTE', 'VENCIDA'] },
+            estadoVerificacion: { notIn: ['VERIFICADO'] },
           },
           data: {
-            montoEsperado: data.cuotaMensualBase,
+            montoEsperado: actualizado.cuotaMensualBase,
           },
         });
+        cuotasActualizadas = resUpdate.count || 0;
       }
 
       return actualizado;
@@ -706,7 +726,11 @@ export async function actualizarConfiguracionDojo(req, res, next) {
 
     return res.json({
       ok: true,
-      mensaje: 'Configuración del dojo guardada correctamente.',
+      mensaje:
+        cuotasActualizadas > 0
+          ? `Configuración guardada y ${cuotasActualizadas} cuota(s) pendiente(s) del mes actualizadas.`
+          : 'Configuración del dojo guardada correctamente.',
+      cuotasActualizadas,
       dojo: {
         ...dojoSeguro,
         imapConfigurado: Boolean(dojoActualizado.imapUser && dojoActualizado.imapPassEncrypted),
@@ -765,8 +789,63 @@ export async function sincronizarCuotasDojo(req, res, next) {
     const resultado = await sincronizarCuotasMensuales(dojo.id);
     return res.json({
       ok: true,
-      mensaje: `Sincronización completada: ${resultado.cuotasCreadas} cuotas creadas y ${resultado.cuotasMarcadasInsolventes} marcadas como vencidas.`,
+      mensaje: `Sincronización completada: ${resultado.cuotasCreadas} creadas, ${resultado.cuotasActualizadas} actualizadas y ${resultado.cuotasMarcadasInsolventes} vencidas.`,
       resultado,
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * PATCH /api/dojos/:slugDojo/cuotas/:cuotaId/monto
+ * Permite corregir puntualmente el monto de una cuota PENDIENTE o VENCIDA.
+ */
+export async function actualizarMontoCuotaDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const { cuotaId } = req.params;
+    const montoNuevo = parseMontoSeguro(req.body?.montoEsperado ?? req.body?.monto, {
+      decimales: 2,
+    });
+
+    if (!montoNuevo || montoNuevo <= 0) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ingresa un monto válido mayor a 0.',
+      });
+    }
+
+    const cuota = await prisma.cuota.findFirst({
+      where: { id: String(cuotaId), dojoId: dojo.id },
+    });
+
+    if (!cuota) {
+      return res.status(404).json({
+        ok: false,
+        error: 'Cuota no encontrada en este dojo.',
+      });
+    }
+
+    if (!['PENDIENTE', 'VENCIDA'].includes(cuota.estado)) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Solo se puede editar el monto de cuotas en estado Pendiente o Vencida.',
+      });
+    }
+
+    const actualizada = await prisma.cuota.update({
+      where: { id: cuota.id },
+      data: { montoEsperado: montoNuevo },
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: 'Monto de la cuota actualizado correctamente.',
+      cuota: {
+        ...actualizada,
+        montoEsperado: Number(actualizada.montoEsperado),
+      },
     });
   } catch (error) {
     return next(error);
@@ -956,6 +1035,10 @@ export async function obtenerDashboardResumido(req, res, next) {
         mov?.numeroOperacion ||
         null;
 
+      const archivoUrlResuelto = comp?.archivoUrl
+        ? await obtenerUrlComprobante(comp.archivoUrl)
+        : null;
+
       const baseItem = {
         alumnoId: alumno.id,
         nombreCompleto: alumno.nombreCompleto,
@@ -963,6 +1046,7 @@ export async function obtenerDashboardResumido(req, res, next) {
         telefono: alumno.telefono,
         cuotaId: cuota?.id || null,
         comprobanteId: comp?.id || null,
+        archivoUrl: archivoUrlResuelto,
         monto,
         moneda: dojo.moneda,
         montoLocalCalculado: conversion.montoLocalCalculado,

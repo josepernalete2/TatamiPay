@@ -9,6 +9,7 @@ import {
   calcularConversionConTasas,
   obtenerTasasPorPais,
 } from '../services/tasas.service.js';
+import { subirComprobante } from '../services/storage.service.js';
 
 /**
  * GET /api/public/:slugDojo/info
@@ -65,17 +66,26 @@ export async function obtenerInfoPublicaDojo(req, res) {
 export async function buscarAlumnoPublico(req, res, next) {
   try {
     const { dojo } = req;
-    const queryRaw = String(req.query.q || req.query.dni || req.query.nombre || '').trim();
+    const queryRaw = String(req.query.q || req.query.dni || '').trim();
+    const docNormalizado = queryRaw.toUpperCase().replace(/[\s.]/g, '');
+    const soloNumeros = queryRaw.replace(/\D/g, '');
 
-    if (queryRaw.length < 2) {
+    if (soloNumeros.length < 6) {
       return res.status(400).json({
         ok: false,
-        error: 'Ingrese al menos 2 caracteres de su DNI o nombre para buscar.',
+        error: 'Ingresa tu número completo de Cédula / DNI (al menos 6 dígitos) para consultar tu cuota.',
       });
     }
 
-    const docNormalizado = queryRaw.toUpperCase().replace(/[\s.]/g, '');
-    const soloNumeros = queryRaw.replace(/\D/g, '');
+    const candidatosDocumento = Array.from(
+      new Set([
+        docNormalizado,
+        soloNumeros,
+        `V-${soloNumeros}`,
+        `E-${soloNumeros}`,
+        `J-${soloNumeros}`,
+      ])
+    );
 
     const ahora = new Date();
     const mesActual = ahora.getMonth() + 1;
@@ -86,11 +96,9 @@ export async function buscarAlumnoPublico(req, res, next) {
         where: {
           dojoId: dojo.id,
           activo: true,
-          OR: [
-            { dni: { contains: docNormalizado, mode: 'insensitive' } },
-            ...(soloNumeros.length >= 4 ? [{ dni: { contains: soloNumeros } }] : []),
-            { nombreCompleto: { contains: queryRaw, mode: 'insensitive' } },
-          ],
+          OR: candidatosDocumento.map((doc) => ({
+            dni: { equals: doc, mode: 'insensitive' },
+          })),
         },
         include: {
           cuotas: {
@@ -98,7 +106,7 @@ export async function buscarAlumnoPublico(req, res, next) {
             take: 6,
           },
         },
-        take: 10,
+        take: 3,
       }),
       obtenerTasasPorPais(dojo.pais === 'AR' ? 'AR' : 'VE').catch(() => ({ tasas: [] })),
     ]);
@@ -124,7 +132,6 @@ export async function buscarAlumnoPublico(req, res, next) {
           id: al.id,
           nombreCompleto: al.nombreCompleto,
           dniParcial: enmascararDni(al.dni),
-          dni: al.dni,
           cuotaActual: cuotaActual
             ? {
                 id: cuotaActual.id,
@@ -307,9 +314,15 @@ export async function subirComprobantePublico(req, res, next) {
     const documentoPagador =
       (body.documentoPagador || body.cedulaPagador || '').toString().trim() || null;
 
-    const archivoUrl = req.file
-      ? `/uploads/comprobantes/${req.file.filename}`
-      : body.archivoUrl || `https://storage.tatamipay.com.ar/${dojo.slug}/comprobante-${Date.now()}.pdf`;
+    let archivoUrl = body.archivoUrl ? String(body.archivoUrl).trim() : '';
+    if (req.file) {
+      archivoUrl = await subirComprobante({
+        buffer: req.file.buffer,
+        mimetype: req.file.mimetype,
+        originalname: req.file.originalname,
+        slugDojo: dojo.slug,
+      });
+    }
 
     const fechaLimiteReporte = new Date(Date.now() + TIMEOUT_VERIFICACION_MINUTOS * 60 * 1000);
 

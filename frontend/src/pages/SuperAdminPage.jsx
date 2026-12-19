@@ -8,6 +8,7 @@ import {
   Copy,
   Edit3,
   Globe,
+  KeyRound,
   Loader2,
   Mail,
   MessageCircle,
@@ -93,6 +94,66 @@ export default function SuperAdminPage() {
     aliasCbu: '',
     cbuCvu: '',
   });
+
+  // Modal Restablecer Contraseña Admin de Dojo
+  const [dojoResetClave, setDojoResetClave] = useState(null);
+  const [passwordTemporalInput, setPasswordTemporalInput] = useState('');
+  const [reseteandoClave, setReseteandoClave] = useState(false);
+  const [resultadoResetClave, setResultadoResetClave] = useState(null);
+
+  const abrirModalResetClave = (dojo) => {
+    setDojoResetClave(dojo);
+    setPasswordTemporalInput('');
+    setResultadoResetClave(null);
+  };
+
+  const handleResetPasswordDojo = async (e) => {
+    e.preventDefault();
+    if (!dojoResetClave) return;
+    if (passwordTemporalInput.trim() && passwordTemporalInput.trim().length < 8) {
+      showToast({
+        type: 'warning',
+        title: 'Clave muy corta',
+        message: 'La contraseña temporal debe tener al menos 8 caracteres (o dejala vacía para generar una automática).',
+      });
+      return;
+    }
+
+    setReseteandoClave(true);
+    try {
+      const res = await api.superadminResetPasswordDojo(
+        dojoResetClave.id,
+        passwordTemporalInput.trim()
+      );
+      setResultadoResetClave(res);
+      showToast({
+        type: 'success',
+        title: 'Contraseña restablecida',
+        message: res.mensaje,
+      });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo restablecer la clave',
+        message: err.message,
+      });
+    } finally {
+      setReseteandoClave(false);
+    }
+  };
+
+  const copiarPasswordTemporal = async (texto) => {
+    try {
+      await navigator.clipboard.writeText(texto);
+      showToast({
+        type: 'success',
+        title: 'Clave temporal copiada',
+        message: 'Envíasela al dueño del dojo para que ingrese y la cambie.',
+      });
+    } catch {
+      showToast({ type: 'error', title: 'No se pudo copiar al portapapeles' });
+    }
+  };
 
   const cargarDojosRed = useCallback(
     async ({ silencioso = false } = {}) => {
@@ -612,6 +673,16 @@ export default function SuperAdminPage() {
                                   >
                                     <Edit3 className="h-3.5 w-3.5 text-slate-500" />
                                     <span>Editar</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirModalResetClave(dojo)}
+                                    title="Asignar contraseña temporal al admin del dojo"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100"
+                                  >
+                                    <KeyRound className="h-3.5 w-3.5 text-amber-600" />
+                                    <span>Restablecer clave</span>
                                   </button>
 
                                   <Link
@@ -1255,6 +1326,112 @@ export default function SuperAdminPage() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* MODAL RESTABLECER CONTRASEÑA ADMIN DOJO                             */}
+      {/* =================================================================== */}
+      {dojoResetClave && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A] px-5 py-4 text-white">
+              <div className="flex items-center gap-2.5">
+                <KeyRound className="h-5 w-5 text-amber-400" />
+                <div>
+                  <h2 className="text-sm font-bold text-white">Restablecer clave</h2>
+                  <p className="text-xs text-slate-400">
+                    {dojoResetClave.nombre} ({dojoResetClave.adminPrincipal?.email || 'Sin admin'})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDojoResetClave(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {resultadoResetClave ? (
+              <div className="p-5 space-y-4">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
+                  <p className="text-xs font-bold text-emerald-800">
+                    Nueva clave temporal asignada
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Usuario: <strong>{resultadoResetClave.adminEmail}</strong>
+                  </p>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-white px-3 py-2">
+                    <code className="font-mono text-sm font-bold text-slate-900">
+                      {resultadoResetClave.passwordTemporal}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copiarPasswordTemporal(resultadoResetClave.passwordTemporal)
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copiar</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDojoResetClave(null)}
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleResetPasswordDojo} className="p-5 space-y-4">
+                <p className="text-xs leading-relaxed text-slate-600">
+                  Asigna una contraseña temporal para el administrador principal de{' '}
+                  <strong>{dojoResetClave.nombre}</strong>. Si la dejas vacía, el sistema generará
+                  una clave segura automáticamente.
+                </p>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Contraseña temporal <span className="font-normal text-slate-400">(opcional, mín. 8 caracteres)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={passwordTemporalInput}
+                    onChange={(e) => setPasswordTemporalInput(e.target.value)}
+                    placeholder="Dejar vacío para generar automáticamente"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setDojoResetClave(null)}
+                    disabled={reseteandoClave}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={reseteandoClave}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {reseteandoClave && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>Restablecer clave</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

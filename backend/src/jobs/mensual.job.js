@@ -48,6 +48,7 @@ export async function sincronizarCuotasMensuales(dojoIdFiltro) {
   });
 
   let cuotasCreadas = 0;
+  let cuotasActualizadas = 0;
   let cuotasMarcadasInsolventes = 0;
 
   for (const dojo of dojos) {
@@ -80,21 +81,33 @@ export async function sincronizarCuotasMensuales(dojoIdFiltro) {
         }
       }
 
-      // 2. Pasar cuotas PENDIENTE vencidas (de meses anteriores o cuyo día de vencimiento ya pasó) a VENCIDA
+      // 2. Pasar cuotas PENDIENTE vencidas a VENCIDA y sincronizar monto de cuotas PENDIENTE/VENCIDA del mes actual
+      const montoBaseDojo = Number(dojo.cuotaMensualBase);
+
       for (const cuota of alumno.cuotas) {
-        if (cuota.estado !== 'PENDIENTE') continue;
+        const esMesActual = cuota.anio === anioActual && cuota.mes === mesActual;
+        const esPendienteOVencida = cuota.estado === 'PENDIENTE' || cuota.estado === 'VENCIDA';
 
         const esMesAnterior =
           cuota.anio < anioActual || (cuota.anio === anioActual && cuota.mes < mesActual);
-        const vencioEsteMes =
-          cuota.anio === anioActual && cuota.mes === mesActual && diaActual > diaVencEfectivo;
+        const vencioEsteMes = esMesActual && diaActual > diaVencEfectivo;
+        const debeMarcarVencida = cuota.estado === 'PENDIENTE' && (esMesAnterior || vencioEsteMes);
+        const debeSincronizarMonto =
+          esMesActual &&
+          esPendienteOVencida &&
+          cuota.estadoVerificacion !== 'VERIFICADO' &&
+          Number(cuota.montoEsperado) !== montoBaseDojo;
 
-        if (esMesAnterior || vencioEsteMes) {
+        if (debeMarcarVencida || debeSincronizarMonto) {
           await prisma.cuota.update({
             where: { id: cuota.id },
-            data: { estado: 'VENCIDA' },
+            data: {
+              ...(debeMarcarVencida ? { estado: 'VENCIDA' } : {}),
+              ...(debeSincronizarMonto ? { montoEsperado: dojo.cuotaMensualBase } : {}),
+            },
           });
-          cuotasMarcadasInsolventes += 1;
+          if (debeMarcarVencida) cuotasMarcadasInsolventes += 1;
+          if (debeSincronizarMonto) cuotasActualizadas += 1;
         }
       }
     }
@@ -104,6 +117,7 @@ export async function sincronizarCuotasMensuales(dojoIdFiltro) {
     fechaEjecucion: ahora.toISOString(),
     dojosRevisados: dojos.length,
     cuotasCreadas,
+    cuotasActualizadas,
     cuotasMarcadasInsolventes,
   };
 }

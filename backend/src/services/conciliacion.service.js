@@ -14,6 +14,9 @@ import { obtenerTasasPorPais } from './tasas.service.js';
 const VENTANA_72_HORAS_MS = 72 * 60 * 60 * 1000;
 export const TIMEOUT_VERIFICACION_MINUTOS = 30;
 
+// Lock en memoria por dojoId para serializar ejecuciones simultáneas de conciliarPagos()
+const locksConciliacionPorDojo = new Map();
+
 const STOPWORDS_NOMBRES = new Set([
   'de',
   'del',
@@ -511,6 +514,26 @@ export async function verificarReportePagoAlumno(dojoId, comprobanteId, opciones
 // MOTOR PRINCIPAL DE CONCILIACIÓN (CRUCE CONTRA EN_VERIFICACION Y ALERTA_NO_ENCONTRADO)
 // ============================================================================
 export async function conciliarPagos(dojoId, opciones = {}) {
+  const lockAnterior = locksConciliacionPorDojo.get(dojoId) || Promise.resolve();
+  let liberarLock;
+  const lockActual = new Promise((resolve) => {
+    liberarLock = resolve;
+  });
+  const cadena = lockAnterior.then(() => lockActual);
+  locksConciliacionPorDojo.set(dojoId, cadena);
+
+  await lockAnterior;
+  try {
+    return await ejecutarConciliacionInterna(dojoId, opciones);
+  } finally {
+    liberarLock();
+    if (locksConciliacionPorDojo.get(dojoId) === cadena) {
+      locksConciliacionPorDojo.delete(dojoId);
+    }
+  }
+}
+
+async function ejecutarConciliacionInterna(dojoId, opciones = {}) {
   const db = opciones.db || prisma;
   const ahora = opciones.fechaReferencia ? new Date(opciones.fechaReferencia) : new Date();
   const toleranciaCustom = opciones.toleranciaMonto;
@@ -792,14 +815,19 @@ export async function conciliarPagos(dojoId, opciones = {}) {
     if (matchSeleccionado) {
       const { cuota, alumno, comprobante, regla, motivo } = matchSeleccionado;
 
-      await db.$transaction(async (tx) => {
-        await tx.movimientoBancario.update({
-          where: { id: mov.id },
+      const asignado = await db.$transaction(async (tx) => {
+        // Actualización condicional anti-carrera: solo concilia si sigue en conciliado: false
+        const resMov = await tx.movimientoBancario.updateMany({
+          where: { id: mov.id, conciliado: false },
           data: {
             conciliado: true,
             cuotaId: cuota.id,
           },
         });
+
+        if (!resMov || resMov.count === 0) {
+          return false;
+        }
 
         await tx.cuota.update({
           where: { id: cuota.id },
@@ -839,7 +867,13 @@ export async function conciliarPagos(dojoId, opciones = {}) {
             },
           });
         }
+
+        return true;
       });
+
+      if (!asignado) {
+        continue;
+      }
 
       cuotasConciliadasIds.add(cuota.id);
       if (comprobante) comprobantesUsadosIds.add(comprobante.id);

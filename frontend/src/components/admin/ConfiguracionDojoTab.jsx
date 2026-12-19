@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Loader2, Save } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  Loader2,
+  Save,
+} from 'lucide-react';
 import api from '../../services/api.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import {
@@ -10,6 +19,7 @@ import {
   parseDatosPagoMovil,
   serializeDatosPagoMovil,
 } from '../../utils/regionalConfig.js';
+import { parseMontoSeguro } from '../../utils/formatters.js';
 import Step1DojoInfo from './onboarding/Step1DojoInfo.jsx';
 import Step2DatosPago from './onboarding/Step2DatosPago.jsx';
 import Step3VerificacionAuto from './onboarding/Step3VerificacionAuto.jsx';
@@ -34,6 +44,15 @@ export default function ConfiguracionDojoTab({
   const [guardando, setGuardando] = useState(false);
   const [probando, setProbando] = useState(false);
   const [diagnostico, setDiagnostico] = useState(null);
+
+  // Tarjeta discreta de cambio de contraseña
+  const [mostrarCambioClave, setMostrarCambioClave] = useState(false);
+  const [cambiandoClave, setCambiandoClave] = useState(false);
+  const [formClave, setFormClave] = useState({
+    passwordActual: '',
+    passwordNueva: '',
+    confirmarPassword: '',
+  });
 
   const [form, setForm] = useState({
     pais: 'VE',
@@ -142,13 +161,25 @@ export default function ConfiguracionDojoTab({
           ? form.aliasCbu.trim() || formatearResumenPagoMovil(datosPmObj)
           : form.aliasCbu.trim().toUpperCase();
 
+      const cuotaLimpia =
+        parseMontoSeguro(form.cuotaMensualBase, { decimales: 2 }) ||
+        (form.pais === 'AR' ? 35000 : 30);
+      const tasaBcvLimpia =
+        form.pais === 'VE' && form.tasaBcv
+          ? parseMontoSeguro(form.tasaBcv, { decimales: 4 })
+          : null;
+      const tasaEuroLimpia =
+        form.pais === 'VE' && form.tasaEuro
+          ? parseMontoSeguro(form.tasaEuro, { decimales: 4 })
+          : null;
+
       const payload = {
         pais: form.pais,
         moneda: form.moneda,
         nombre: form.nombre.trim(),
         nombreEncargado: form.nombreEncargado.trim() || null,
         telefonoWhatsapp: form.telefonoWhatsapp.trim() || null,
-        cuotaMensualBase: Number(form.cuotaMensualBase) || (form.pais === 'AR' ? 35000 : 30),
+        cuotaMensualBase: cuotaLimpia,
         diaVencimientoDefault: Number(form.diaVencimientoDefault) || 10,
         bancoPrincipal: form.bancoPrincipal,
         identificadorFiscalLabel: reg.identificadorFiscalLabel,
@@ -159,8 +190,8 @@ export default function ConfiguracionDojoTab({
         pagoMovilBanco: form.pais === 'VE' ? form.pmBanco : null,
         pagoMovilTelefono: form.pais === 'VE' ? form.pmTelefono.trim() || null : null,
         pagoMovilCedula: form.pais === 'VE' ? form.pmCedulaRif.trim().toUpperCase() || null : null,
-        tasaBcv: form.pais === 'VE' && form.tasaBcv ? Number(form.tasaBcv) : null,
-        tasaEuro: form.pais === 'VE' && form.tasaEuro ? Number(form.tasaEuro) : null,
+        tasaBcv: tasaBcvLimpia,
+        tasaEuro: tasaEuroLimpia,
       };
 
       if (form.emailReceptor.trim()) {
@@ -207,6 +238,46 @@ export default function ConfiguracionDojoTab({
       showToast({ type: 'error', title: 'No se pudo completar la prueba', message: err.message });
     } finally {
       setProbando(false);
+    }
+  };
+
+  const handleCambiarPassword = async (e) => {
+    e.preventDefault();
+    if (formClave.passwordNueva.length < 8) {
+      showToast({
+        type: 'warning',
+        title: 'Contraseña muy corta',
+        message: 'La nueva contraseña debe tener al menos 8 caracteres.',
+      });
+      return;
+    }
+    if (formClave.passwordNueva !== formClave.confirmarPassword) {
+      showToast({
+        type: 'warning',
+        title: 'Las contraseñas no coinciden',
+        message: 'Verifica que la nueva contraseña y la confirmación sean iguales.',
+      });
+      return;
+    }
+
+    setCambiandoClave(true);
+    try {
+      const res = await api.cambiarPassword(formClave.passwordActual, formClave.passwordNueva);
+      showToast({
+        type: 'success',
+        title: 'Contraseña actualizada',
+        message: res.mensaje || 'Tu contraseña se cambió correctamente.',
+      });
+      setFormClave({ passwordActual: '', passwordNueva: '', confirmarPassword: '' });
+      setMostrarCambioClave(false);
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo cambiar la contraseña',
+        message: err.message,
+      });
+    } finally {
+      setCambiandoClave(false);
     }
   };
 
@@ -353,6 +424,106 @@ export default function ConfiguracionDojoTab({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Tarjeta discreta: Seguridad / Cambiar contraseña */}
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setMostrarCambioClave((prev) => !prev)}
+          className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+              <KeyRound className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900">Cambiar contraseña</p>
+              <p className="text-xs text-slate-500">
+                Actualiza la clave de acceso de tu cuenta administradora
+              </p>
+            </div>
+          </div>
+          {mostrarCambioClave ? (
+            <ChevronUp className="h-4 w-4 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-400" />
+          )}
+        </button>
+
+        {mostrarCambioClave && (
+          <form
+            onSubmit={handleCambiarPassword}
+            className="border-t border-slate-100 px-5 py-4 space-y-3.5 bg-slate-50/40"
+          >
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Contraseña actual *
+              </label>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={formClave.passwordActual}
+                onChange={(e) =>
+                  setFormClave((prev) => ({ ...prev, passwordActual: e.target.value }))
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Nueva contraseña (mín. 8 caracteres) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={formClave.passwordNueva}
+                  onChange={(e) =>
+                    setFormClave((prev) => ({ ...prev, passwordNueva: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Confirmar nueva contraseña *
+                </label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={formClave.confirmarPassword}
+                  onChange={(e) =>
+                    setFormClave((prev) => ({ ...prev, confirmarPassword: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={cambiandoClave}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                {cambiandoClave ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                )}
+                <span>Actualizar contraseña</span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

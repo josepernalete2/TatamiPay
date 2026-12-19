@@ -89,7 +89,8 @@ export default function PasoIdentificacion({
                 {alumnoEncontrado.nombreCompleto}
               </h2>
               <p className="text-xs text-slate-500">
-                {labelDocumento}: {formatearDocumento(alumnoEncontrado.dni)}
+                {labelDocumento}:{' '}
+                {alumnoEncontrado.dniParcial || formatearDocumento(alumnoEncontrado.dni)}
               </p>
             </div>
             <button

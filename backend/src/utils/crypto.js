@@ -2,7 +2,22 @@ import crypto from 'node:crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 
+/**
+ * Valida que en producción (`NODE_ENV=production`) exista `ENCRYPTION_KEY`.
+ * En development/test permite fallback local para facilitar pruebas.
+ */
+export function validarConfiguracionCripto() {
+  const esProd = String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const keyEnv = String(process.env.ENCRYPTION_KEY || '').trim();
+  if (esProd && !keyEnv) {
+    throw new Error(
+      'FATAL: ENCRYPTION_KEY es obligatoria cuando NODE_ENV=production. Definila en las variables de entorno antes de iniciar TatamiPay.'
+    );
+  }
+}
+
 function getEncryptionKey() {
+  validarConfiguracionCripto();
   const secret =
     process.env.ENCRYPTION_KEY ||
     process.env.JWT_SECRET ||

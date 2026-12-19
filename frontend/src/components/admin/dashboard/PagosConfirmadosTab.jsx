@@ -49,8 +49,15 @@ export default function PagosConfirmadosTab({ confirmados = [], dojo, onVerDetal
                   </div>
                 </td>
 
-                <td className="px-4 py-3.5 font-extrabold text-emerald-700">
-                  {formatCurrency(item.monto, moneda, pais)}
+                <td className="px-4 py-3.5">
+                  <p className="font-extrabold text-emerald-700">
+                    {formatCurrency(item.monto, moneda, pais)}
+                  </p>
+                  {pais === 'VE' && moneda !== 'VES' && item.montoLocalCalculado > 0 && (
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      ({formatCurrency(item.montoLocalCalculado, 'VES', 'VE')} a tasa BCV)
+                    </p>
+                  )}
                 </td>
 
                 <td className="px-4 py-3.5 text-xs text-slate-600">

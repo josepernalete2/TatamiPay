@@ -225,33 +225,63 @@ export function formatearResumenPagoMovil(raw) {
   return partes.join(' · ');
 }
 
+function parseNumeroSeguroLocal(valorRaw, decimales = 2) {
+  const factor = 10 ** decimales;
+  if (typeof valorRaw === 'number') {
+    return Number.isFinite(valorRaw) && valorRaw > 0 ? Math.round(valorRaw * factor) / factor : 0;
+  }
+  if (!valorRaw) return 0;
+  let limpio = String(valorRaw)
+    .replace(/(?:Bs\.?|VES|USD|ARS|EUR|€|\$|\s)/gi, '')
+    .replace(/[^0-9.,-]/g, '')
+    .trim();
+  if (!limpio) return 0;
+  const tienePunto = limpio.includes('.');
+  const tieneComa = limpio.includes(',');
+  if (tienePunto && tieneComa) {
+    limpio =
+      limpio.lastIndexOf(',') > limpio.lastIndexOf('.')
+        ? limpio.replace(/\./g, '').replace(',', '.')
+        : limpio.replace(/,/g, '');
+  } else if (tieneComa) {
+    const p = limpio.split(',');
+    limpio = p.length === 2 && p[1].length <= Math.max(2, decimales) ? `${p[0]}.${p[1]}` : limpio.replace(/,/g, '');
+  } else if (tienePunto) {
+    const p = limpio.split('.');
+    if (p.length > 2) limpio = limpio.replace(/\./g, '');
+    else if (p.length === 2 && p[1].length === 3 && p[0] !== '0') limpio = `${p[0]}${p[1]}`;
+  }
+  const n = Number.parseFloat(limpio);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * factor) / factor : 0;
+}
+
 /**
  * Calcula la equivalencia automática en Bolívares (`Bs.`) cuando un dojo en Venezuela
  * cobra en USD BCV (`tasaBcv`) o EUR BCV (`tasaEuro`).
  */
 export function calcularEquivalenciaBolivares(monto, moneda, tasaBcv, tasaEuro) {
-  const base = Number(monto ?? 0);
+  const base = parseNumeroSeguroLocal(monto, 2);
   if (!Number.isFinite(base) || base <= 0) return null;
 
   const codMoneda = String(moneda || 'USD').toUpperCase();
-  if (codMoneda === 'USD' && Number(tasaBcv) > 0) {
-    const tasa = Number(tasaBcv);
+  const tasaUsd = parseNumeroSeguroLocal(tasaBcv, 4);
+  if (codMoneda === 'USD' && tasaUsd > 0) {
     return {
-      montoVes: Math.round(base * tasa * 100) / 100,
-      tasa,
-      etiquetaTasa: `Tasa BCV: Bs. ${tasa.toLocaleString('es-VE', {
+      montoVes: Number((base * tasaUsd).toFixed(2)),
+      tasa: tasaUsd,
+      etiquetaTasa: `Tasa BCV: Bs. ${tasaUsd.toLocaleString('es-VE', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 4,
       })} / USD`,
     };
   }
 
-  if (codMoneda === 'EUR' && Number(tasaEuro) > 0) {
-    const tasa = Number(tasaEuro);
+  const tasaEur = parseNumeroSeguroLocal(tasaEuro, 4);
+  if (codMoneda === 'EUR' && tasaEur > 0) {
     return {
-      montoVes: Math.round(base * tasa * 100) / 100,
-      tasa,
-      etiquetaTasa: `Tasa BCV Euro: Bs. ${tasa.toLocaleString('es-VE', {
+      montoVes: Number((base * tasaEur).toFixed(2)),
+      tasa: tasaEur,
+      etiquetaTasa: `Tasa BCV Euro: Bs. ${tasaEur.toLocaleString('es-VE', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 4,
       })} / EUR`,

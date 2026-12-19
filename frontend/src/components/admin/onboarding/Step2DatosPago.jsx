@@ -1,4 +1,6 @@
-import { Landmark } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Landmark, Loader2, Sparkles } from 'lucide-react';
+import api from '../../../services/api.js';
 import {
   REGIONAL_CONFIG,
   calcularEquivalenciaBolivares,
@@ -10,12 +12,52 @@ export default function Step2DatosPago({ form, onChange }) {
   const reg = getRegionalConfig(form.pais);
   const esVenezuela = form.pais === 'VE';
 
+  const [tasasVe, setTasasVe] = useState([]);
+  const [cargandoTasa, setCargandoTasa] = useState(false);
+
+  useEffect(() => {
+    if (!esVenezuela) return;
+    let cancelado = false;
+    api
+      .obtenerTasas('VE')
+      .then((res) => {
+        if (!cancelado) setTasasVe(res?.tasas || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelado = true;
+    };
+  }, [esVenezuela]);
+
+  const usdBcvAuto = tasasVe.find((t) => t.codigo === 'USD_BCV')?.valor ?? null;
+  const eurBcvAuto = tasasVe.find((t) => t.codigo === 'EUR_BCV')?.valor ?? null;
+
+  const handleUsarTasaBcvOficial = async () => {
+    setCargandoTasa(true);
+    try {
+      const res = await api.obtenerTasas('VE');
+      const lista = res?.tasas || [];
+      setTasasVe(lista);
+      const usd = lista.find((t) => t.codigo === 'USD_BCV')?.valor;
+      const eur = lista.find((t) => t.codigo === 'EUR_BCV')?.valor;
+      if (usd) onChange('tasaBcv', String(usd));
+      if (eur) onChange('tasaEuro', String(eur));
+    } catch {
+      // Silencioso
+    } finally {
+      setCargandoTasa(false);
+    }
+  };
+
+  const tasaUsdEfectiva = form.tasaBcv || usdBcvAuto;
+  const tasaEurEfectiva = form.tasaEuro || eurBcvAuto;
+
   const equivBs = esVenezuela
     ? calcularEquivalenciaBolivares(
         form.cuotaMensualBase,
         form.moneda,
-        form.tasaBcv,
-        form.tasaEuro
+        tasaUsdEfectiva,
+        tasaEurEfectiva
       )
     : null;
 
@@ -32,36 +74,39 @@ export default function Step2DatosPago({ form, onChange }) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">Moneda</label>
-          <select
-            value={form.moneda}
-            onChange={(e) => onChange('moneda', e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-          >
-            {reg.monedas.map((m) => (
-              <option key={m.codigo} value={m.codigo}>
-                {m.etiqueta}
-              </option>
-            ))}
-          </select>
+          {esVenezuela ? (
+            <select
+              value={form.moneda}
+              onChange={(e) => onChange('moneda', e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+            >
+              {reg.monedas.map((m) => (
+                <option key={m.codigo} value={m.codigo}>
+                  {m.etiqueta}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-700">
+              ARS — Pesos Argentinos ($)
+            </div>
+          )}
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Valor de la cuota ({form.moneda})
+            Valor de la cuota ({esVenezuela ? form.moneda : 'ARS'})
           </label>
           <input
-            type="number"
-            step="any"
-            min="1"
+            type="text"
+            inputMode="decimal"
             value={form.cuotaMensualBase}
             onChange={(e) => onChange('cuotaMensualBase', e.target.value)}
+            placeholder={
+              esVenezuela ? (form.moneda === 'VES' ? 'Ej: 28197.60' : 'Ej: 30') : 'Ej: 35000'
+            }
             className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-semibold focus:border-emerald-500 focus:outline-none"
           />
-          {equivBs && (
-            <p className="mt-1 text-[11px] font-semibold text-emerald-700">
-              Equivalente: {formatCurrency(equivBs.montoVes, 'VES', 'VE')}
-            </p>
-          )}
         </div>
 
         <div>
@@ -79,7 +124,32 @@ export default function Step2DatosPago({ form, onChange }) {
         </div>
       </div>
 
-      {/* Banco principal filtrado por país */}
+      {/* Vista previa en vivo USD/EUR -> Bs. a tasa BCV (solo Venezuela) */}
+      {esVenezuela && equivBs && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <p className="font-bold text-emerald-900">
+              Equivalente actual: {formatCurrency(equivBs.montoVes, 'VES', 'VE')} a tasa BCV
+            </p>
+            <p className="text-[11px] text-emerald-800/80">{equivBs.etiquetaTasa}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleUsarTasaBcvOficial}
+            disabled={cargandoTasa}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white transition disabled:opacity-60"
+          >
+            {cargandoTasa ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5" />
+            )}
+            <span>Usar tasa BCV oficial</span>
+          </button>
+        </div>
+      )}
+
+      {/* Banco principal filtrado estrictamente por país */}
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1">
           <span className="inline-flex items-center gap-1.5">
@@ -100,12 +170,30 @@ export default function Step2DatosPago({ form, onChange }) {
         </select>
       </div>
 
-      {/* Campos específicos según país */}
+      {/* Campos estrictamente separados por país */}
       {esVenezuela ? (
         <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Datos de Pago Móvil (Venezuela)
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Datos de Pago Móvil y Tasas BCV (Venezuela)
+            </p>
+            {!equivBs && (
+              <button
+                type="button"
+                onClick={handleUsarTasaBcvOficial}
+                disabled={cargandoTasa}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50"
+              >
+                {cargandoTasa ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                <span>Usar tasa BCV oficial</span>
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -152,27 +240,27 @@ export default function Step2DatosPago({ form, onChange }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tasa BCV USD (opcional)
+                Tasa BCV USD (Bs.)
               </label>
               <input
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 value={form.tasaBcv}
                 onChange={(e) => onChange('tasaBcv', e.target.value)}
-                placeholder="Ej: 45.50"
+                placeholder={usdBcvAuto ? `Oficial: ${usdBcvAuto}` : 'Automática BCV'}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tasa Euro BCV (opcional)
+                Tasa Euro BCV (Bs.)
               </label>
               <input
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 value={form.tasaEuro}
                 onChange={(e) => onChange('tasaEuro', e.target.value)}
-                placeholder="Ej: 49.20"
+                placeholder={eurBcvAuto ? `Oficial: ${eurBcvAuto}` : 'Automática BCV'}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none"
               />
             </div>

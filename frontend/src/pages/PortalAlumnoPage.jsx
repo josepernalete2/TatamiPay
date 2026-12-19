@@ -34,6 +34,8 @@ export default function PortalAlumnoPage() {
   const [referencia, setReferencia] = useState('');
   const [bancoOrigen, setBancoOrigen] = useState('');
   const [archivoComprobante, setArchivoComprobante] = useState(null);
+  const [telefonoPagador, setTelefonoPagador] = useState('');
+  const [documentoPagador, setDocumentoPagador] = useState('');
   const [enviando, setEnviando] = useState(false);
 
   // Paso 3: Verificación en vivo
@@ -42,16 +44,21 @@ export default function PortalAlumnoPage() {
   const buscarAlumnoPorTermino = useCallback(
     async (termino, { silencioso = false } = {}) => {
       const valor = String(termino || '').trim();
-      if (valor.length < 3 || !slugDojo) return;
+      if (valor.replace(/\D/g, '').length < 6 || !slugDojo) {
+        if (!silencioso) {
+          showToast({
+            type: 'warning',
+            title: 'Documento incompleto',
+            message: 'Ingresa tu número completo de documento (al menos 6 dígitos).',
+          });
+        }
+        return;
+      }
 
       setBuscandoAlumno(true);
       try {
         const res = await api.buscarAlumnoPorDniONombre(slugDojo, valor);
-        const docNorm = valor.toUpperCase().replace(/[\s.]/g, '');
-        const alumno =
-          res.resultados?.find((a) => a.dni.toUpperCase().replace(/[\s.]/g, '') === docNorm) ||
-          res.resultados?.[0] ||
-          null;
+        const alumno = res.resultados?.[0] || null;
 
         if (!alumno) {
           if (!silencioso) {
@@ -179,6 +186,9 @@ export default function PortalAlumnoPage() {
           : cuotaSeleccionada.montoEsperado;
       let payload;
 
+      const telPagadorLimpio = telefonoPagador.trim();
+      const docPagadorLimpio = documentoPagador.trim();
+
       if (archivoComprobante) {
         const fd = new FormData();
         fd.append('archivo', archivoComprobante);
@@ -188,6 +198,8 @@ export default function PortalAlumnoPage() {
         fd.append('numeroOperacionDetectado', referencia.trim());
         fd.append('remitenteDetectado', alumnoEncontrado.nombreCompleto);
         if (bancoOrigen) fd.append('textoComprobante', `Banco origen: ${bancoOrigen}`);
+        if (telPagadorLimpio) fd.append('telefonoPagador', telPagadorLimpio);
+        if (docPagadorLimpio) fd.append('documentoPagador', docPagadorLimpio);
         payload = fd;
       } else {
         payload = {
@@ -197,6 +209,8 @@ export default function PortalAlumnoPage() {
           numeroOperacionDetectado: referencia.trim(),
           remitenteDetectado: alumnoEncontrado.nombreCompleto,
           ...(bancoOrigen ? { textoComprobante: `Banco origen: ${bancoOrigen}` } : {}),
+          ...(telPagadorLimpio ? { telefonoPagador: telPagadorLimpio } : {}),
+          ...(docPagadorLimpio ? { documentoPagador: docPagadorLimpio } : {}),
         };
       }
 
@@ -219,6 +233,8 @@ export default function PortalAlumnoPage() {
     setReferencia('');
     setBancoOrigen('');
     setArchivoComprobante(null);
+    setTelefonoPagador('');
+    setDocumentoPagador('');
     setResultadoEnvio(null);
     setAlumnoEncontrado(null);
     setCuotaSeleccionada(null);
@@ -299,6 +315,10 @@ export default function PortalAlumnoPage() {
                 onChangeBancoOrigen={setBancoOrigen}
                 archivoComprobante={archivoComprobante}
                 onChangeArchivo={setArchivoComprobante}
+                telefonoPagador={telefonoPagador}
+                onChangeTelefonoPagador={setTelefonoPagador}
+                documentoPagador={documentoPagador}
+                onChangeDocumentoPagador={setDocumentoPagador}
                 reg={reg}
                 pais={pais}
                 enviando={enviando}

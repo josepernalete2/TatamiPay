@@ -8,6 +8,7 @@ import {
 } from '../controllers/alumnos.controller.js';
 import {
   actualizarConfiguracionDojo,
+  actualizarMontoCuotaDojo,
   callbackGmailOAuth,
   desconectarGmailDojo,
   ejecutarConciliacionManual,
@@ -52,6 +53,9 @@ router.post('/:slugDojo/probar-imap', probarConexionImapDojo);
 
 // Generar cuotas faltantes del mes y actualizar vencidas (insolventes)
 router.post('/:slugDojo/sincronizar-cuotas', sincronizarCuotasDojo);
+
+// Edición puntual de monto en cuota PENDIENTE o VENCIDA
+router.patch('/:slugDojo/cuotas/:cuotaId/monto', actualizarMontoCuotaDojo);
 
 // Ingresos bancarios y alertas de discrepancias
 router.get('/:slugDojo/movimientos', listarMovimientosYAlertas);

@@ -103,6 +103,13 @@ export const api = {
     return request('/api/auth/me');
   },
 
+  cambiarPassword(passwordActual, passwordNueva) {
+    return request('/api/auth/change-password', {
+      method: 'POST',
+      body: { passwordActual, passwordNueva },
+    });
+  },
+
   // SuperAdmin Multi-Dojo
   superadminListarDojos() {
     return request('/api/superadmin/dojos');
@@ -126,6 +133,13 @@ export const api = {
     return request(`/api/superadmin/dojos/${dojoId}/estado`, {
       method: 'PATCH',
       body: { activo },
+    });
+  },
+
+  superadminResetPasswordDojo(dojoId, nuevaPassword = '') {
+    return request(`/api/superadmin/dojos/${dojoId}/reset-password`, {
+      method: 'POST',
+      body: { nuevaPassword },
     });
   },
 
@@ -198,6 +212,19 @@ export const api = {
     return request(`/api/dojos/${slugDojo}/sincronizar-cuotas`, {
       method: 'POST',
     });
+  },
+
+  actualizarMontoCuota(slugDojo, cuotaId, montoEsperado) {
+    return request(`/api/dojos/${slugDojo}/cuotas/${cuotaId}/monto`, {
+      method: 'PATCH',
+      body: { montoEsperado },
+    });
+  },
+
+  // Tasas de cambio automáticas (VE / AR)
+  obtenerTasas(pais) {
+    const qs = pais ? `?pais=${encodeURIComponent(pais)}` : '';
+    return request(`/api/tasas${qs}`);
   },
 
   obtenerMovimientos(slugDojo = 'tauro', params = {}) {

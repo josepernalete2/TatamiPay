@@ -17,7 +17,14 @@ import {
   iniciarImapListener,
 } from '../src/services/imapListener.service.js';
 import { marcarPagosNoEncontradosPorTimeout } from '../src/jobs/mensual.job.js';
-import { decryptSecret, encryptSecret } from '../src/utils/crypto.js';
+import {
+  decryptSecret,
+  encryptSecret,
+  validarConfiguracionCripto,
+} from '../src/utils/crypto.js';
+import { validarConfiguracionJwt } from '../src/middlewares/auth.middleware.js';
+import { validarArchivoComprobante } from '../src/middlewares/upload.middleware.js';
+import { calcularMontoBolivaresBcv, parseMontoSeguro } from '../src/utils/montos.js';
 
 /**
  * Crea un cliente Prisma en memoria para probar la máquina de estados anti-fraude
@@ -62,6 +69,17 @@ function crearDbEnMemoria({ dojos = [], alumnos = [], cuotas = [], movimientos =
         const idx = state.movimientos.findIndex((m) => m.id === where.id);
         state.movimientos[idx] = { ...state.movimientos[idx], ...data };
         return state.movimientos[idx];
+      },
+      updateMany: async ({ where, data }) => {
+        let count = 0;
+        state.movimientos = state.movimientos.map((m) => {
+          if (matchFilter(m, where)) {
+            count += 1;
+            return { ...m, ...data };
+          }
+          return m;
+        });
+        return { count };
       },
     },
     cuota: {
@@ -616,4 +634,232 @@ test('crypto: cifra y descifra contraseñas IMAP con AES-256-GCM', () => {
   assert.notEqual(cifrado, secreto);
   assert.equal(cifrado.split(':').length, 3);
   assert.equal(decryptSecret(cifrado), secreto);
+});
+
+test('parseMontoSeguro y conversión BCV: 30 USD x 939.92 = 28197.60 (nunca 28.20)', () => {
+  assert.equal(parseMontoSeguro('28.197,60'), 28197.6);
+  assert.equal(parseMontoSeguro('Bs. 28.197,60'), 28197.6);
+  assert.equal(parseMontoSeguro('28.197'), 28197);
+  assert.equal(parseMontoSeguro('939,92', { decimales: 4 }), 939.92);
+  assert.equal(parseMontoSeguro('939.9233', { decimales: 4 }), 939.9233);
+  assert.equal(parseMontoSeguro('30'), 30);
+
+  const montoBs = calcularMontoBolivaresBcv(30, 939.92);
+  assert.equal(montoBs, 28197.6);
+  assert.notEqual(montoBs, 28.2);
+});
+
+test('Parsers VE: Binance Pay (30.00 USDT + Order ID), BDV sin prefijo V y Zelle con memo/email', () => {
+  // 1. Binance Pay
+  const binance = parsearCorreoBancario(
+    `Binance Pay - Payment Received\nYou have received 30.00 USDT from Carlos Rivas\nOrder ID: 289471928374`,
+    { pais: 'VE', moneda: 'USD' }
+  );
+  assert.equal(binance.bancoOrigen, 'Binance Pay');
+  assert.equal(binance.moneda, 'USD');
+  assert.equal(binance.monto, 30);
+  assert.equal(binance.referencia, '289471928374');
+  assert.equal(binance.numeroOperacionAutogenerado, false);
+
+  // 2. BDV Pago Móvil con cédula solo números (sin prefijo V-)
+  const bdvSinV = parsearCorreoBancario(
+    `Banco de Venezuela - PagoMóvilBDV\nOrdenante: PEDRO PEREZ\nCedula: 18456789\nMonto: Bs. 28.197,60\nReferencia: 665544`,
+    { pais: 'VE' }
+  );
+  assert.equal(bdvSinV.bancoOrigen, 'Banco de Venezuela (BDV)');
+  assert.equal(bdvSinV.documentoFiscal, '18456789');
+  assert.equal(bdvSinV.monto, 28197.6);
+  assert.equal(bdvSinV.referencia, '665544');
+
+  // 3. Zelle con memo y correo del remitente
+  const zelle = parsearCorreoBancario(
+    `Zelle Payment Received\nMaria Lopez sent you $30.00\nSender email: maria.lopez@gmail.com\nMemo: Cuota diciembre BJJ\nConfirmation Number: ZEL88442211`,
+    { pais: 'VE', moneda: 'USD' }
+  );
+  assert.equal(zelle.bancoOrigen, 'Zelle');
+  assert.equal(zelle.moneda, 'USD');
+  assert.equal(zelle.monto, 30);
+  assert.equal(zelle.referencia, 'ZEL88442211');
+  assert.equal(zelle.memo, 'Cuota diciembre BJJ');
+  assert.equal(zelle.remitenteEmailDetectado, 'maria.lopez@gmail.com');
+});
+
+test('Parsers AR: Mercado Pago extrae titularOrigen "Juan Perez" antes de "te transfirió"', () => {
+  const mpFrase = parsearCorreoBancario(
+    `Mercado Pago\nJuan Perez te transfirió dinero a tu cuenta de Mercado Pago\nMonto: $ 35.000,00\nNúmero de operación: 9911223344`,
+    { pais: 'AR', moneda: 'ARS' }
+  );
+  assert.equal(mpFrase.bancoOrigen, 'Mercado Pago');
+  assert.equal(mpFrase.moneda, 'ARS');
+  assert.equal(mpFrase.monto, 35000);
+  assert.equal(mpFrase.titularOrigen, 'Juan Perez');
+  assert.equal(mpFrase.referencia, '9911223344');
+});
+
+test('Seguridad: ENCRYPTION_KEY obligatoria en producción y allowlist MIME en uploads', () => {
+  const envAnterior = process.env.NODE_ENV;
+  const keyAnterior = process.env.ENCRYPTION_KEY;
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.ENCRYPTION_KEY;
+    assert.throws(() => validarConfiguracionCripto(), /ENCRYPTION_KEY/);
+
+    process.env.ENCRYPTION_KEY = 'clave_super_segura_prod';
+    assert.doesNotThrow(() => validarConfiguracionCripto());
+  } finally {
+    process.env.NODE_ENV = envAnterior;
+    if (keyAnterior === undefined) delete process.env.ENCRYPTION_KEY;
+    else process.env.ENCRYPTION_KEY = keyAnterior;
+  }
+
+  let errOk = null;
+  let aceptado = false;
+  validarArchivoComprobante(null, { mimetype: 'image/png', originalname: 'pago.png' }, (e, ok) => {
+    errOk = e;
+    aceptado = ok;
+  });
+  assert.equal(errOk, null);
+  assert.equal(aceptado, true);
+
+  let errMal = null;
+  validarArchivoComprobante(null, { mimetype: 'text/html', originalname: 'fake.png' }, (e) => {
+    errMal = e;
+  });
+  assert.ok(errMal instanceof Error);
+  assert.equal(errMal.status, 400);
+
+  // JWT_SECRET obligatorio en producción
+  const jwtAnterior = process.env.JWT_SECRET;
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.JWT_SECRET;
+    assert.throws(() => validarConfiguracionJwt(), /JWT_SECRET/);
+
+    process.env.JWT_SECRET = 'jwt_prod_seguro';
+    assert.doesNotThrow(() => validarConfiguracionJwt());
+  } finally {
+    process.env.NODE_ENV = envAnterior;
+    if (jwtAnterior === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = jwtAnterior;
+  }
+});
+
+test('Concurrencia: lock por dojoId + updateMany condicional evitan doble conciliación simultánea', async () => {
+  const ahora = new Date('2026-12-18T12:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-lock', pais: 'AR', moneda: 'ARS' }],
+    alumnos: [
+      { id: 'al-1', dojoId: 'dojo-lock', nombreCompleto: 'Lucas Sosa', dni: '36901245', activo: true, titularesAlternativos: [] },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-lock-1',
+        dojoId: 'dojo-lock',
+        alumnoId: 'al-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 35000,
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '777888',
+        createdAt: ahora,
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-lock-1',
+        dojoId: 'dojo-lock',
+        alumnoId: 'al-1',
+        cuotaId: 'cuota-lock-1',
+        montoDetectado: 35000,
+        numeroOperacionDetectado: '777888',
+        referenciaBancaria: '777888',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: ahora,
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-lock-1',
+        dojoId: 'dojo-lock',
+        bancoOrigen: 'Mercado Pago',
+        moneda: 'ARS',
+        monto: 35000,
+        remitenteNombre: 'Lucas Sosa',
+        remitenteCuitCuil: '20-36901245-1',
+        numeroOperacion: '777888',
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  // Lanzar dos conciliaciones concurrentes sobre el mismo dojoId
+  const [r1, r2] = await Promise.all([
+    conciliarPagos('dojo-lock', { db, fechaReferencia: ahora }),
+    conciliarPagos('dojo-lock', { db, fechaReferencia: ahora }),
+  ]);
+
+  assert.equal(r1.totalConciliados + r2.totalConciliados, 1);
+  assert.equal(db.state.movimientos[0].conciliado, true);
+  assert.equal(db.state.cuotas[0].estado, 'PAGADA');
+});
+
+test('Storage R2: fallback local en dev/test y bloqueo en producción sin credenciales R2', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { subirComprobante, obtenerUrlComprobante } = await import(
+    '../src/services/storage.service.js'
+  );
+
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    R2_ENDPOINT: process.env.R2_ENDPOINT,
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+    R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
+  };
+
+  try {
+    delete process.env.R2_ENDPOINT;
+    delete process.env.R2_ACCESS_KEY_ID;
+    delete process.env.R2_SECRET_ACCESS_KEY;
+    delete process.env.R2_BUCKET_NAME;
+    process.env.NODE_ENV = 'test';
+
+    // 1. En test/dev sin R2 guarda en disco local y devuelve ruta /uploads/comprobantes/...
+    const rutaLocal = await subirComprobante({
+      buffer: Buffer.from('comprobante-test-pdf'),
+      mimetype: 'application/pdf',
+      originalname: 'recibo.pdf',
+      slugDojo: 'dojo-test',
+    });
+    assert.match(rutaLocal, /^\/uploads\/comprobantes\/dojo-test-comprobante-\d+-[a-f0-9]+\.pdf$/);
+
+    // 2. obtenerUrlComprobante devuelve rutas locales tal cual
+    assert.equal(await obtenerUrlComprobante(rutaLocal), rutaLocal);
+
+    // Limpiar archivo temporal generado en test
+    const absPath = path.resolve(process.cwd(), rutaLocal.replace(/^\//, ''));
+    if (fs.existsSync(absPath)) fs.unlinkSync(absPath);
+
+    // 3. En producción sin variables R2 debe lanzar error claro
+    process.env.NODE_ENV = 'production';
+    await assert.rejects(
+      () =>
+        subirComprobante({
+          buffer: Buffer.from('comprobante-prod'),
+          mimetype: 'image/png',
+          originalname: 'pago.png',
+          slugDojo: 'dojo-prod',
+        }),
+      /Cloudflare R2 no configurado en producción/i
+    );
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });

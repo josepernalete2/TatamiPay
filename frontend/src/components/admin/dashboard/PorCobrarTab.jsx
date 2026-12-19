@@ -81,7 +81,13 @@ export default function PorCobrarTab({
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Cuota: <strong className="text-slate-800">{formatCurrency(item.monto, moneda, pais)}</strong>
+                Cuota:{' '}
+                <strong className="text-slate-800">{formatCurrency(item.monto, moneda, pais)}</strong>
+                {pais === 'VE' && moneda !== 'VES' && item.montoLocalCalculado > 0 && (
+                  <span className="ml-1.5 font-semibold text-emerald-700">
+                    ({formatCurrency(item.montoLocalCalculado, 'VES', 'VE')} a tasa BCV)
+                  </span>
+                )}
               </p>
             </div>
 

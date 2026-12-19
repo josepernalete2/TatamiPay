@@ -1,5 +1,6 @@
 import prisma from '../lib/prisma.js';
 import { conciliarPagos } from '../services/conciliacion.service.js';
+import { parseMontoSeguro } from '../utils/montos.js';
 
 function normalizarDocumentoUniversal(docRaw = '') {
   const limpio = String(docRaw).trim().toUpperCase().replace(/[\s.]/g, '');
@@ -205,13 +206,17 @@ export async function crearAlumno(req, res, next) {
 
       let cuotaInicial = null;
       if (crearCuotaMesActual) {
+        const montoInicialSeguro =
+          montoCuotaInicial !== undefined && montoCuotaInicial !== null && montoCuotaInicial !== ''
+            ? parseMontoSeguro(montoCuotaInicial, { decimales: 2 })
+            : null;
         cuotaInicial = await tx.cuota.create({
           data: {
             dojoId: dojo.id,
             alumnoId: nuevoAlumno.id,
             mes: mesActual,
             anio: anioActual,
-            montoEsperado: montoCuotaInicial ?? dojo.cuotaMensualBase,
+            montoEsperado: montoInicialSeguro ?? dojo.cuotaMensualBase,
             estado: 'PENDIENTE',
           },
         });

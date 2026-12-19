@@ -1,11 +1,15 @@
+import { useEffect, useState } from 'react';
 import {
   Banknote,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
+  Edit3,
   ExternalLink,
   FileCheck2,
   Hash,
+  Loader2,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -17,6 +21,7 @@ import {
   formatearFechaAR,
   formatearPeriodo,
   obtenerPresetPais,
+  parseMontoSeguro,
 } from '../../utils/formatters.js';
 
 export default function DetalleCuotaModal({
@@ -24,18 +29,44 @@ export default function DetalleCuotaModal({
   dojo,
   onClose,
   onRegistrarPagoEfectivo,
+  onActualizarMontoCuota,
   procesandoPago,
 }) {
+  const [editandoMonto, setEditandoMonto] = useState(false);
+  const [nuevoMonto, setNuevoMonto] = useState('');
+  const [guardandoMonto, setGuardandoMonto] = useState(false);
+
+  const cuota = alumno?.cuotaActual;
+
+  useEffect(() => {
+    setEditandoMonto(false);
+    setNuevoMonto(cuota?.montoEsperado ? String(cuota.montoEsperado) : '');
+  }, [alumno?.id, cuota?.id, cuota?.montoEsperado]);
+
   if (!alumno) return null;
 
   const moneda = dojo?.moneda || 'USD';
   const pais = dojo?.pais || 'VE';
   const docLabel =
     dojo?.identificadorFiscalLabel || obtenerPresetPais(pais).documentoCorto;
-  const cuota = alumno.cuotaActual;
   const estadoCfg = ESTADOS_CUOTA_UI[cuota?.estado] || ESTADOS_CUOTA_UI.PENDIENTE;
   const comp = cuota?.ultimoComprobante;
   const mov = cuota?.movimientoConciliado;
+  const puedeEditarMonto =
+    Boolean(cuota && onActualizarMontoCuota) && ['PENDIENTE', 'VENCIDA'].includes(cuota.estado);
+
+  const handleGuardarMonto = async (e) => {
+    e.preventDefault();
+    const valor = parseMontoSeguro(nuevoMonto, { decimales: 2 });
+    if (!valor || valor <= 0) return;
+    setGuardandoMonto(true);
+    try {
+      await onActualizarMontoCuota(cuota.id, valor);
+      setEditandoMonto(false);
+    } finally {
+      setGuardandoMonto(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
@@ -59,14 +90,66 @@ export default function DetalleCuotaModal({
 
         <div className="space-y-4 p-6">
           {/* Resumen de cuota */}
-          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex-1 min-w-[160px]">
               <p className="text-xs font-medium text-slate-500">
                 Cuota {cuota ? formatearPeriodo(cuota.mes, cuota.anio) : 'Mes actual'}
               </p>
-              <p className="mt-0.5 text-xl font-extrabold text-slate-900">
-                {formatCurrency(cuota?.montoEsperado ?? 0, moneda, pais)}
-              </p>
+
+              {editandoMonto ? (
+                <form onSubmit={handleGuardarMonto} className="mt-1.5 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    value={nuevoMonto}
+                    onChange={(e) => setNuevoMonto(e.target.value)}
+                    className="w-32 rounded-lg border border-emerald-500 bg-white px-2.5 py-1 text-sm font-bold text-slate-900 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={guardandoMonto}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {guardandoMonto ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" />
+                    )}
+                    Guardar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditandoMonto(false)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              ) : (
+                <div>
+                  <div className="mt-0.5 flex items-center gap-2">
+                    <p className="text-xl font-extrabold text-slate-900">
+                      {formatCurrency(cuota?.montoEsperado ?? 0, moneda, pais)}
+                    </p>
+                    {puedeEditarMonto && (
+                      <button
+                        type="button"
+                        onClick={() => setEditandoMonto(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-emerald-400 hover:text-emerald-700 transition"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        <span>Editar monto</span>
+                      </button>
+                    )}
+                  </div>
+                  {pais === 'VE' && moneda !== 'VES' && cuota?.montoLocalCalculado > 0 && (
+                    <p className="mt-0.5 text-xs font-bold text-emerald-700">
+                      ({formatCurrency(cuota.montoLocalCalculado, 'VES', 'VE')} a tasa BCV)
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${estadoCfg.badgeClass}`}

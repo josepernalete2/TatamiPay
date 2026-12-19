@@ -81,7 +81,7 @@ export function parsearMontoUniversal(valorRaw) {
 
   let limpio = valorRaw
     .replace(
-      /(?:Bs\.?\s*D?\.?|Bs\.?\s*S?\.?|VES|Bol[ií]vares|ARS|AR\$|USD|US\$|U\$S|EUR|€|\$|\s)/gi,
+      /(?:Bs\.?\s*D?\.?|Bs\.?\s*S?\.?|VES|Bol[ií]vares|ARS|AR\$|USDT|USD|US\$|U\$S|EUR|€|\$|\s)/gi,
       ''
     )
     .replace(/[^0-9.,-]/g, '')
@@ -129,7 +129,7 @@ export function extraerMontoCorreoUniversal(texto) {
   const numPattern =
     '([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{1,9}(?:[.,][0-9]{1,2})?)';
   const monedaPrefix =
-    '(?:Bs\\.?\\s*D?\\.?|Bs\\.?\\s*S?\\.?|VES|USD|US\\$|U\\$S|ARS|AR\\$|EUR|€|\\$)';
+    '(?:Bs\\.?\\s*D?\\.?|Bs\\.?\\s*S?\\.?|VES|USDT|USD|US\\$|U\\$S|ARS|AR\\$|EUR|€|\\$)';
 
   const patrones = [
     new RegExp(
@@ -137,11 +137,15 @@ export function extraerMontoCorreoUniversal(texto) {
       'i'
     ),
     new RegExp(
-      `(?:monto(?:\\s+acreditado)?|importe(?:\\s+acreditado)?|amount|total|valor)\\s*[:=]\\s*${numPattern}\\s*(?:Bs\\.?|VES|Bol[ií]vares|USD|ARS|EUR|pesos|d[oó]lares)?`,
+      `(?:monto(?:\\s+acreditado)?|importe(?:\\s+acreditado)?|amount|total|valor|received|recibiste)\\s*[:=]?\\s*${numPattern}\\s*(?:Bs\\.?|VES|Bol[ií]vares|USDT|USD|ARS|EUR|pesos|d[oó]lares)\\b`,
+      'i'
+    ),
+    new RegExp(
+      `(?:monto(?:\\s+acreditado)?|importe(?:\\s+acreditado)?|amount|total|valor)\\s*[:=]\\s*${numPattern}\\s*(?:Bs\\.?|VES|Bol[ií]vares|USDT|USD|ARS|EUR|pesos|d[oó]lares)?`,
       'i'
     ),
     new RegExp(`${monedaPrefix}\\s*${numPattern}`, 'i'),
-    new RegExp(`${numPattern}\\s*(?:Bs\\.?|VES|USD|ARS|EUR)\\b`, 'i'),
+    new RegExp(`${numPattern}\\s*(?:Bs\\.?|VES|USDT|USD|ARS|EUR)\\b`, 'i'),
   ];
 
   for (const patron of patrones) {
@@ -159,8 +163,8 @@ export function extraerMontoCorreoUniversal(texto) {
 
 export function extraerNumeroOperacionUniversal(texto) {
   const patrones = [
-    /(?:n[úu]mero|nro\.?|n[°º]|id|c[óo]digo|num\.?)?\s*(?:de\s+)?(?:referencia|operaci[óo]n|comprobante|transacci[óo]n|transferencia|movimiento|confirmaci[óo]n|coelsa|transaction(?:\s+id)?|confirmation(?:\s+number|\s+code)?|reference(?:\s+number|\s+id)?|receipt(?:\s+id)?)\s*[:#°º=-]\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
-    /\b(?:ref\.?|referencia|operaci[óo]n|comprobante|transacci[óo]n|confirmaci[óo]n)\s*(?:nro\.?|n[°º]|#|:|-)\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
+    /(?:n[úu]mero|nro\.?|n[°º]|id|c[óo]digo|num\.?)?\s*(?:de\s+)?(?:referencia|operaci[óo]n|comprobante|transacci[óo]n|transferencia|movimiento|confirmaci[óo]n|coelsa|order(?:\s+id|\s+number)?|payment(?:\s+id)?|transaction(?:\s+id)?|confirmation(?:\s+number|\s+code)?|reference(?:\s+number|\s+id)?|receipt(?:\s+id)?)\s*[:#°º=-]\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
+    /\b(?:ref\.?|referencia|operaci[óo]n|comprobante|transacci[óo]n|confirmaci[óo]n|order\s+id|tx\s*id)\s*(?:nro\.?|n[°º]|#|:|-)\s*#?\s*([A-Z0-9][A-Z0-9-]{3,35})/gi,
     /\boperaci[óo]n\s+#([0-9]{4,25})\b/gi,
   ];
 
@@ -241,12 +245,12 @@ export function extraerRemitenteNombreUniversal(texto) {
   }
 
   const patronesConversacionales = [
-    /(?:^|\n)[ \t]*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+(?:[ \t]+[A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+){1,4})[ \t]+sent[ \t]+you[ \t]+(?:\$|USD|US\$|money|[0-9])/im,
+    /(?:^|\n)[ \t]*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+(?:[ \t]+[A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+){1,4})[ \t]+sent[ \t]+you[ \t]+(?:\$|USD|US\$|USDT|money|[0-9])/im,
+    /(?:^|\n)[ \t]*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ.'-]+(?:[ \t]+[A-ZÁÉÍÓÚÑa-záéíóúñ.'-]{2,}){1,4})[ \t]+te[ \t]+(?:transfiri[óo]|envi[óo]|pag[óo])[ \t]+(?:dinero|una[ \t]+transferencia|un[ \t]+pago|\$|Bs|USD|USDT|ARS)/im,
     /zelle(?:[ \t]+payment)?[ \t]+from[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:for|of|\$|USD|on)|[\n\r.]|$)/i,
-    /recibiste[ \t]+(?:una[ \t]+|un[ \t]+)?(?:transferencia|pago[ \t]+m[oó]vil|pago(?:[ \t]+con[ \t]+zelle)?|dinero)[ \t]+de[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|de[ \t]+\$|de[ \t]+Bs|de[ \t]+USD|de[ \t]+ARS|Bs\.?|\$|con[ \t]+cuit|cuit|cuil|c[eé]dula|rif|el[ \t]+\d|en[ \t]+tu)|[\n\r.]|$)/i,
+    /recibiste[ \t]+(?:una[ \t]+|un[ \t]+)?(?:transferencia|pago[ \t]+m[oó]vil|pago(?:[ \t]+con[ \t]+zelle)?|dinero)[ \t]+de[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|de[ \t]+\$|de[ \t]+Bs|de[ \t]+USD|de[ \t]+USDT|de[ \t]+ARS|Bs\.?|\$|con[ \t]+cuit|cuit|cuil|c[eé]dula|rif|el[ \t]+\d|en[ \t]+tu)|[\n\r.]|$)/i,
     /pago[ \t]+m[oó]vil[ \t]+(?:recibido[ \t]+)?de[ \t]*[:=-]?[ \t]*([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|Bs\.?|\$|c[eé]dula|rif|tel)|[\n\r.]|$)/i,
-    /te[ \t]+(?:transfiri[óo]|envi[óo](?:[ \t]+dinero)?|pag[óo])[ \t]+([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|\$|Bs\.?|USD|ARS|cuit|c[eé]dula)|[\n\r.]|$)/i,
-    /(?:^|\n)[ \t]*([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:[ \t]+[A-ZÁÉÍÓÚÑa-záéíóúñ]{2,}){1,4})[ \t]+te[ \t]+(?:transfiri[óo]|envi[óo])[ \t]+(?:dinero|una[ \t]+transferencia|un[ \t]+pago|\$|Bs|USD|ARS)/im,
+    /te[ \t]+(?:transfiri[óo]|envi[óo](?:[ \t]+dinero)?|pag[óo])[ \t]+(?!dinero\b|una\b|un\b|plata\b|fondos\b|a\b)([A-ZÁÉÍÓÚÑa-záéíóúñ][A-ZÁÉÍÓÚÑa-záéíóúñ \t.,'-]{2,60}?)(?=[ \t]+(?:por|\$|Bs\.?|USD|USDT|ARS|cuit|c[eé]dula)|[\n\r.]|$)/i,
   ];
 
   for (const patron of patronesConversacionales) {

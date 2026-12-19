@@ -4,6 +4,70 @@ export const PRESETS_PAIS = REGIONAL_CONFIG;
 export const obtenerPresetPais = getRegionalConfig;
 
 /**
+ * Parseo seguro de montos en formato internacional o español (VE/AR).
+ * Nunca interpreta un punto de miles como decimal:
+ *  - "28.197,60" -> 28197.6
+ *  - "28.197"    -> 28197
+ *  - "939,92"    -> 939.92
+ *  - "30"        -> 30
+ */
+export function parseMontoSeguro(valorRaw, { decimales = 2 } = {}) {
+  const factor = 10 ** decimales;
+
+  if (typeof valorRaw === 'number') {
+    if (!Number.isFinite(valorRaw) || valorRaw <= 0) return null;
+    return Math.round(valorRaw * factor) / factor;
+  }
+
+  if (valorRaw === null || valorRaw === undefined) return null;
+  const texto = String(valorRaw).trim();
+  if (!texto) return null;
+
+  let limpio = texto
+    .replace(
+      /(?:Bs\.?\s*D?\.?|Bs\.?\s*S?\.?|VES|Bol[ií]vares|ARS|AR\$|USD|US\$|U\$S|EUR|€|\$|\s)/gi,
+      ''
+    )
+    .replace(/[^0-9.,-]/g, '')
+    .replace(/^[.,]+|[.,]+$/g, '')
+    .trim();
+
+  if (!limpio) return null;
+
+  const tienePunto = limpio.includes('.');
+  const tieneComa = limpio.includes(',');
+
+  if (tienePunto && tieneComa) {
+    const ultimaComa = limpio.lastIndexOf(',');
+    const ultimoPunto = limpio.lastIndexOf('.');
+    if (ultimaComa > ultimoPunto) {
+      limpio = limpio.replace(/\./g, '').replace(',', '.');
+    } else {
+      limpio = limpio.replace(/,/g, '');
+    }
+  } else if (tieneComa) {
+    const partes = limpio.split(',');
+    if (partes.length === 2 && partes[1].length <= Math.max(2, decimales)) {
+      limpio = `${partes[0]}.${partes[1]}`;
+    } else {
+      limpio = limpio.replace(/,/g, '');
+    }
+  } else if (tienePunto) {
+    const partes = limpio.split('.');
+    if (partes.length > 2) {
+      limpio = limpio.replace(/\./g, '');
+    } else if (partes.length === 2 && partes[1].length === 3 && partes[0] !== '0') {
+      limpio = `${partes[0]}${partes[1]}`;
+    }
+  }
+
+  const numero = Number.parseFloat(limpio);
+  if (!Number.isFinite(numero) || numero <= 0) return null;
+
+  return Math.round(numero * factor) / factor;
+}
+
+/**
  * Formatea un monto según la moneda y modalidad regional (`VE` o `AR`):
  * - VES -> "Bs. 1.500,00"
  * - USD -> "$ 30,00"

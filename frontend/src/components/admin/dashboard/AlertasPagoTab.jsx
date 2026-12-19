@@ -64,9 +64,16 @@ export default function AlertasPagoTab({
                   </h3>
                 </div>
 
-                <p className="text-base font-extrabold text-slate-900">
-                  {formatCurrency(item.monto, moneda, pais)}
-                </p>
+                <div className="text-right">
+                  <p className="text-base font-extrabold text-slate-900">
+                    {formatCurrency(item.monto, moneda, pais)}
+                  </p>
+                  {pais === 'VE' && moneda !== 'VES' && item.montoLocalCalculado > 0 && (
+                    <p className="text-[11px] font-bold text-emerald-700">
+                      ({formatCurrency(item.montoLocalCalculado, 'VES', 'VE')} a tasa BCV)
+                    </p>
+                  )}
+                </div>
               </div>
 
               <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs text-slate-600 space-y-1">

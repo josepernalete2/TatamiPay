@@ -1,8 +1,14 @@
 import 'dotenv/config';
 import app from './app.js';
+import { validarConfiguracionCripto } from './utils/crypto.js';
+import { validarConfiguracionJwt } from './middlewares/auth.middleware.js';
 import { iniciarImapListener } from './services/imapListener.service.js';
 import { iniciarCronMensual } from './jobs/mensual.job.js';
 import { sincronizarTasas } from './services/tasas.service.js';
+
+// Fallar rápido en producción si faltan secretos obligatorios
+validarConfiguracionCripto();
+validarConfiguracionJwt();
 
 // Manejadores globales para evitar que fallos temporales de red/IMAP detengan Express
 process.on('unhandledRejection', (reason) => {

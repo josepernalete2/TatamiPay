@@ -31,7 +31,7 @@ function obtenerDefaultsRegionales(pais = 'VE') {
  */
 export async function listarDojosSuperAdmin(_req, res, next) {
   try {
-    const [dojos, sumaConciliadaGlobal, totalAlumnosActivosRed] = await Promise.all([
+    const [dojos, sumasPorMoneda, totalAlumnosActivosRed] = await Promise.all([
       prisma.dojo.findMany({
         include: {
           usuarios: {
@@ -46,12 +46,13 @@ export async function listarDojosSuperAdmin(_req, res, next) {
           },
           movimientosBancarios: {
             where: { conciliado: true },
-            select: { monto: true },
+            select: { monto: true, moneda: true },
           },
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.movimientoBancario.aggregate({
+      prisma.movimientoBancario.groupBy({
+        by: ['moneda'],
         where: { conciliado: true },
         _sum: { monto: true },
       }),
@@ -60,11 +61,24 @@ export async function listarDojosSuperAdmin(_req, res, next) {
       }),
     ]);
 
+    const volumenPorMoneda = { USD: 0, VES: 0, ARS: 0 };
+    for (const fila of sumasPorMoneda) {
+      const cod = String(fila.moneda || '').toUpperCase();
+      const val = Math.round(Number(fila._sum?.monto ?? 0) * 100) / 100;
+      if (cod) {
+        volumenPorMoneda[cod] = val;
+      }
+    }
+
     const dojosFormateados = dojos.map((d) => {
-      const volumenConciliadoARS = d.movimientosBancarios.reduce(
-        (acc, m) => acc + Number(m.monto),
-        0
-      );
+      const volumenPorMonedaDojo = {};
+      for (const m of d.movimientosBancarios) {
+        const mon = String(m.moneda || d.moneda || 'USD').toUpperCase();
+        volumenPorMonedaDojo[mon] =
+          Math.round(((volumenPorMonedaDojo[mon] || 0) + Number(m.monto)) * 100) / 100;
+      }
+      const volumenPrincipal = volumenPorMonedaDojo[String(d.moneda || 'USD').toUpperCase()] || 0;
+
       return {
         id: d.id,
         nombre: d.nombre,
@@ -86,7 +100,8 @@ export async function listarDojosSuperAdmin(_req, res, next) {
         activo: d.activo,
         createdAt: d.createdAt,
         cantidadAlumnos: d._count.alumnos,
-        volumenConciliadoARS: Math.round(volumenConciliadoARS * 100) / 100,
+        volumenPorMoneda: volumenPorMonedaDojo,
+        volumenConciliadoARS: volumenPrincipal,
         adminPrincipal: d.usuarios[0] || null,
       };
     });
@@ -98,8 +113,8 @@ export async function listarDojosSuperAdmin(_req, res, next) {
         totalDojosActivos: dojosFormateados.filter((d) => d.activo).length,
         totalDojosSuspendidos: dojosFormateados.filter((d) => !d.activo).length,
         totalAlumnosRed: totalAlumnosActivosRed,
-        volumenTotalConciliadoARS:
-          Math.round(Number(sumaConciliadaGlobal._sum.monto ?? 0) * 100) / 100,
+        volumenPorMoneda,
+        volumenTotalConciliadoARS: volumenPorMoneda.ARS || 0,
       },
       dojos: dojosFormateados,
     });
@@ -436,6 +451,72 @@ export async function cambiarEstadoSuscripcionDojo(req, res, next) {
         ...dojoActualizado,
         cuotaMensualBase: Number(dojoActualizado.cuotaMensualBase),
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/superadmin/dojos/:id/reset-password
+ * Permite al SuperAdmin asignar una contraseña temporal al administrador principal de un dojo.
+ */
+export async function resetPasswordDojoAdmin(req, res, next) {
+  try {
+    const dojoId = req.params.id || req.params.dojoId;
+    const body = req.body || {};
+    const passwordRecibida = body.nuevaPassword ?? body.passwordTemporal ?? '';
+    const passwordTrim = String(passwordRecibida).trim();
+
+    let passwordFinal = passwordTrim;
+    if (!passwordFinal) {
+      const sufijo = Math.random().toString(36).slice(2, 6).toUpperCase();
+      passwordFinal = `Tatami${sufijo}!`;
+    } else if (passwordFinal.length < 8) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La contraseña temporal debe tener al menos 8 caracteres.',
+      });
+    }
+
+    const dojo = await prisma.dojo.findUnique({
+      where: { id: dojoId },
+      include: {
+        usuarios: {
+          where: { rol: 'ADMIN_DOJO' },
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+        },
+      },
+    });
+
+    if (!dojo) {
+      return res.status(404).json({
+        ok: false,
+        error: 'No se encontró el dojo solicitado.',
+      });
+    }
+
+    const adminPrincipal = dojo.usuarios[0];
+    if (!adminPrincipal) {
+      return res.status(404).json({
+        ok: false,
+        error: `El dojo "${dojo.nombre}" no tiene un usuario administrador asignado.`,
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(passwordFinal, 10);
+    await prisma.usuario.update({
+      where: { id: adminPrincipal.id },
+      data: { passwordHash },
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: `Contraseña restablecida para ${adminPrincipal.email} (${dojo.nombre}).`,
+      adminEmail: adminPrincipal.email,
+      adminNombre: adminPrincipal.nombre,
+      passwordTemporal: passwordFinal,
     });
   } catch (error) {
     return next(error);

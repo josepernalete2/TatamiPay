@@ -3,6 +3,8 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Loader2,
   MessageCircle,
@@ -24,11 +26,21 @@ import AlumnoFormModal from '../components/admin/AlumnoFormModal.jsx';
 import MovimientosTab from '../components/admin/MovimientosTab.jsx';
 import AlumnosCrudTab from '../components/admin/AlumnosCrudTab.jsx';
 import ConfiguracionDojoTab from '../components/admin/ConfiguracionDojoTab.jsx';
+import TasasBadgeBar from '../components/admin/TasasBadgeBar.jsx';
 
 export default function AdminDojoPage() {
   const { slugDojo = 'mi-dojo' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
+
+  const ahoraInicial = new Date();
+  const mesActualSistema = ahoraInicial.getMonth() + 1;
+  const anioActualSistema = ahoraInicial.getFullYear();
+
+  const [periodoSeleccionado, setPeriodoSeleccionado] = useState({
+    mes: mesActualSistema,
+    anio: anioActualSistema,
+  });
 
   const [seccionActiva, setSeccionActiva] = useState('SOLVENCIA');
   const [pestanaAccion, setPestanaAccion] = useState('POR_COBRAR');
@@ -49,14 +61,28 @@ export default function AdminDojoPage() {
   const [conciliandoManual, setConciliandoManual] = useState(false);
   const [sincronizandoCuotas, setSincronizandoCuotas] = useState(false);
 
+  const esMesActual =
+    periodoSeleccionado.mes === mesActualSistema &&
+    periodoSeleccionado.anio === anioActualSistema;
+
+  const cambiarMes = (delta) => {
+    setPeriodoSeleccionado((prev) => {
+      const fecha = new Date(prev.anio, prev.mes - 1 + delta, 1);
+      return {
+        mes: fecha.getMonth() + 1,
+        anio: fecha.getFullYear(),
+      };
+    });
+  };
+
   const cargarTodo = useCallback(
     async ({ silencioso = false } = {}) => {
       if (!silencioso) setCargando(true);
       setErrorCarga(null);
       try {
         const [dashRes, resumenRes, movRes] = await Promise.all([
-          api.obtenerDashboard(slugDojo),
-          api.obtenerDashboardResumen(slugDojo),
+          api.obtenerDashboard(slugDojo, periodoSeleccionado),
+          api.obtenerDashboardResumen(slugDojo, periodoSeleccionado),
           api.obtenerMovimientos(slugDojo),
         ]);
         setDashboard(dashRes);
@@ -73,7 +99,7 @@ export default function AdminDojoPage() {
         setCargando(false);
       }
     },
-    [slugDojo]
+    [slugDojo, periodoSeleccionado]
   );
 
   useEffect(() => {
@@ -204,6 +230,36 @@ export default function AdminDojoPage() {
     }
   };
 
+  const handleActualizarMontoCuota = async (cuotaId, montoEsperado) => {
+    try {
+      const res = await api.actualizarMontoCuota(slugDojo, cuotaId, montoEsperado);
+      showToast({
+        type: 'success',
+        title: 'Monto actualizado',
+        message: res.mensaje,
+      });
+      await cargarTodo({ silencioso: true });
+      setAlumnoDetalleSeleccionado((prev) =>
+        prev?.cuotaActual?.id === cuotaId
+          ? {
+              ...prev,
+              cuotaActual: {
+                ...prev.cuotaActual,
+                montoEsperado: res.cuota?.montoEsperado ?? montoEsperado,
+              },
+            }
+          : prev
+      );
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo actualizar el monto',
+        message: err.message,
+      });
+      throw err;
+    }
+  };
+
   const handleRechazarYAvisar = async (item) => {
     const pagoId = item.comprobanteId || item.cuotaId;
     if (!pagoId) return;
@@ -310,10 +366,53 @@ export default function AdminDojoPage() {
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
-                {formatearPeriodo(periodo?.mes, periodo?.anio)}
-              </h1>
-              <p className="mt-0.5 text-sm text-slate-500">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+                  <button
+                    type="button"
+                    onClick={() => cambiarMes(-1)}
+                    title="Mes anterior"
+                    aria-label="Mes anterior"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    <span className="hidden md:inline">Anterior</span>
+                  </button>
+                  <h1 className="px-3 text-base sm:text-lg font-extrabold text-slate-900 tracking-tight capitalize">
+                    {formatearPeriodo(
+                      periodo?.mes || periodoSeleccionado.mes,
+                      periodo?.anio || periodoSeleccionado.anio
+                    )}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => cambiarMes(1)}
+                    title="Mes siguiente"
+                    aria-label="Mes siguiente"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <span className="hidden md:inline">Siguiente</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {!esMesActual && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPeriodoSeleccionado({
+                        mes: mesActualSistema,
+                        anio: anioActualSistema,
+                      })
+                    }
+                    className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200 transition hover:bg-emerald-100"
+                  >
+                    Volver al mes actual
+                  </button>
+                )}
+              </div>
+
+              <p className="mt-1.5 text-sm text-slate-500">
                 Cobrado:{' '}
                 <strong className="text-emerald-700">
                   {formatCurrency(resumen?.totalRecaudado || 0, dojo?.moneda, dojo?.pais)}
@@ -383,6 +482,9 @@ export default function AdminDojoPage() {
               </button>
             </div>
           )}
+
+          {/* Barra de Tasas BCV oficiales (exclusiva para Venezuela) */}
+          {dojo?.pais === 'VE' && <TasasBadgeBar />}
 
           {/* 3 Pestañas orientadas a acción */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -588,6 +690,7 @@ export default function AdminDojoPage() {
         dojo={dojo}
         onClose={() => setAlumnoDetalleSeleccionado(null)}
         onRegistrarPagoEfectivo={handleRegistrarEfectivo}
+        onActualizarMontoCuota={handleActualizarMontoCuota}
         procesandoPago={procesandoId === alumnoDetalleSeleccionado?.id}
       />
 
