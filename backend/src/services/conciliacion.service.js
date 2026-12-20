@@ -598,6 +598,20 @@ async function ejecutarConciliacionInterna(dojoId, opciones = {}) {
     // REGLA A: Referencia Bancaria + Monto (exacto o tolerancia) + Ventana de fecha
     // =========================================================================
     if (idOpMovNorm && !esIdAutogenerado) {
+      // Si el pago con esta referencia ya fue aprobado manualmente (cuota PAGADA),
+      // vincular el movimiento bancario sin duplicar ni generar alertas falsas.
+      const yaAprobado = await buscarReferenciaVerificadaDuplicada(dojoId, mov.numeroOperacion, {
+        db,
+      });
+      if (yaAprobado) {
+        const cuotaYaPagadaId = yaAprobado.cuotaId || yaAprobado.id;
+        await db.movimientoBancario.updateMany({
+          where: { id: mov.id, conciliado: false },
+          data: { conciliado: true, cuotaId: cuotaYaPagadaId },
+        });
+        continue;
+      }
+
       for (const comp of comprobantesPendientes) {
         if (comprobantesUsadosIds.has(comp.id)) continue;
         if (!comp.cuota || cuotasConciliadasIds.has(comp.cuotaId)) continue;

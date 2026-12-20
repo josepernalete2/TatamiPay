@@ -30,7 +30,8 @@ export default function PortalAlumnoPage() {
   const [alumnoEncontrado, setAlumnoEncontrado] = useState(null);
   const [cuotaSeleccionada, setCuotaSeleccionada] = useState(null);
 
-  // Paso 2: Formulario mínimo
+  // Paso 2: Formulario de reporte híbrido
+  const [metodoPago, setMetodoPago] = useState('');
   const [referencia, setReferencia] = useState('');
   const [bancoOrigen, setBancoOrigen] = useState('');
   const [archivoComprobante, setArchivoComprobante] = useState(null);
@@ -98,7 +99,10 @@ export default function PortalAlumnoPage() {
       setErrorDojo(null);
       try {
         const res = await api.obtenerInfoPublicaDojo(slugDojo);
-        if (!cancelado) setDojoInfo(res.dojo);
+        if (!cancelado) {
+          setDojoInfo(res.dojo);
+          setMetodoPago(res.dojo?.pais === 'AR' ? 'TRANSFERENCIA' : 'PAGO_MOVIL');
+        }
 
         const paramAuto =
           searchParams.get('dni') ||
@@ -188,6 +192,9 @@ export default function PortalAlumnoPage() {
 
       const telPagadorLimpio = telefonoPagador.trim();
       const docPagadorLimpio = documentoPagador.trim();
+      const metodoFinal = metodoPago || (pais === 'AR' ? 'TRANSFERENCIA' : 'PAGO_MOVIL');
+      const refFinal =
+        referencia.trim() || (metodoFinal === 'EFECTIVO' ? `EFECTIVO-${Date.now().toString().slice(-6)}` : '');
 
       if (archivoComprobante) {
         const fd = new FormData();
@@ -195,9 +202,13 @@ export default function PortalAlumnoPage() {
         fd.append('alumnoId', alumnoEncontrado.id);
         fd.append('cuotaId', cuotaSeleccionada.id);
         fd.append('montoDetectado', String(montoEnviar));
-        fd.append('numeroOperacionDetectado', referencia.trim());
+        fd.append('metodoPago', metodoFinal);
+        if (refFinal) fd.append('numeroOperacionDetectado', refFinal);
         fd.append('remitenteDetectado', alumnoEncontrado.nombreCompleto);
-        if (bancoOrigen) fd.append('textoComprobante', `Banco origen: ${bancoOrigen}`);
+        if (bancoOrigen) {
+          fd.append('bancoOrigen', bancoOrigen);
+          fd.append('textoComprobante', `Banco origen: ${bancoOrigen}`);
+        }
         if (telPagadorLimpio) fd.append('telefonoPagador', telPagadorLimpio);
         if (docPagadorLimpio) fd.append('documentoPagador', docPagadorLimpio);
         payload = fd;
@@ -206,9 +217,10 @@ export default function PortalAlumnoPage() {
           alumnoId: alumnoEncontrado.id,
           cuotaId: cuotaSeleccionada.id,
           montoDetectado: montoEnviar,
-          numeroOperacionDetectado: referencia.trim(),
+          metodoPago: metodoFinal,
+          ...(refFinal ? { numeroOperacionDetectado: refFinal } : {}),
           remitenteDetectado: alumnoEncontrado.nombreCompleto,
-          ...(bancoOrigen ? { textoComprobante: `Banco origen: ${bancoOrigen}` } : {}),
+          ...(bancoOrigen ? { bancoOrigen, textoComprobante: `Banco origen: ${bancoOrigen}` } : {}),
           ...(telPagadorLimpio ? { telefonoPagador: telPagadorLimpio } : {}),
           ...(docPagadorLimpio ? { documentoPagador: docPagadorLimpio } : {}),
         };
@@ -309,6 +321,8 @@ export default function PortalAlumnoPage() {
               />
 
               <FormularioReportePago
+                metodoPago={metodoPago || (pais === 'AR' ? 'TRANSFERENCIA' : 'PAGO_MOVIL')}
+                onChangeMetodoPago={setMetodoPago}
                 referencia={referencia}
                 onChangeReferencia={setReferencia}
                 bancoOrigen={bancoOrigen}
@@ -330,6 +344,7 @@ export default function PortalAlumnoPage() {
           {paso === 3 && resultadoEnvio && (
             <EstadoVerificacionLive
               pagoId={resultadoEnvio.comprobante?.id || resultadoEnvio.cuota?.id}
+              metodoPago={metodoPago || (pais === 'AR' ? 'TRANSFERENCIA' : 'PAGO_MOVIL')}
               estadoInicial={
                 resultadoEnvio.estadoVerificacion ||
                 (resultadoEnvio.conciliadoAutomaticamente ? 'VERIFICADO' : 'EN_VERIFICACION')

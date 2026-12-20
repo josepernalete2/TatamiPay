@@ -11,11 +11,13 @@ import {
 import api from '../../services/api.js';
 import { formatCurrency, formatearFechaAR, formatearPeriodo } from '../../utils/formatters.js';
 
-const DURACION_POLLING_SEGUNDOS = 20;
-const INTERVALO_POLLING_MS = 5000;
+const DURACION_POLLING_DEFAULT = 15;
+const DURACION_POLLING_RAPIDO = 4;
+const INTERVALO_POLLING_MS = 4000;
 
 export default function EstadoVerificacionLive({
   pagoId,
+  metodoPago = 'TRANSFERENCIA',
   estadoInicial = 'EN_VERIFICACION',
   dojoInfo,
   alumno,
@@ -27,11 +29,16 @@ export default function EstadoVerificacionLive({
   onCorregirReferencia,
   onVolverInicio,
 }) {
+  const esFlujoRapidoManual = metodoPago === 'PAGO_MOVIL' || metodoPago === 'EFECTIVO';
+  const duracionInicial = esFlujoRapidoManual ? DURACION_POLLING_RAPIDO : DURACION_POLLING_DEFAULT;
+
   const [estado, setEstado] = useState(estadoInicial);
   const [verificadoEn, setVerificadoEn] = useState(null);
   const [motivoRechazo, setMotivoRechazo] = useState(null);
-  const [segundosRestantes, setSegundosRestantes] = useState(DURACION_POLLING_SEGUNDOS);
-  const [timeoutCumplido, setTimeoutCumplido] = useState(false);
+  const [segundosRestantes, setSegundosRestantes] = useState(duracionInicial);
+  const [timeoutCumplido, setTimeoutCumplido] = useState(
+    estadoInicial === 'EN_VERIFICACION' && metodoPago === 'EFECTIVO'
+  );
 
   // Polling cada 5 segundos durante 60 segundos mientras esté EN_VERIFICACION
   useEffect(() => {
@@ -254,18 +261,18 @@ export default function EstadoVerificacionLive({
     );
   }
 
-  // 4. TIMEOUT 20 SEGUNDOS (sigue EN_VERIFICACION) -> Detener spinner y mostrar mensaje claro
+  // 4. Comprobante recibido (Pago Móvil / Efectivo / sin correo automático aún) -> Mensaje amigable verde/azul
   if (timeoutCumplido || estado === 'ALERTA_NO_ENCONTRADO') {
     return (
       <div className="space-y-4 text-center">
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5 space-y-3">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-white shadow-md shadow-amber-500/25">
-            <Clock className="h-8 w-8" />
+        <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-emerald-50 to-sky-50 p-5 space-y-3">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-600 text-white shadow-md shadow-emerald-600/25">
+            <CheckCircle2 className="h-8 w-8" />
           </div>
-          <h2 className="text-lg font-extrabold text-amber-950">Recibimos tu reporte</h2>
-          <p className="text-xs leading-relaxed text-amber-900">
-            Recibimos tu reporte. Estamos esperando confirmación del banco; puedes cerrar esta
-            pantalla sin problema.
+          <h2 className="text-lg font-extrabold text-slate-900">¡Comprobante recibido!</h2>
+          <p className="text-xs leading-relaxed text-slate-700">
+            Tu pago ya fue enviado al administrador del dojo para su confirmación rápida. Puedes
+            cerrar esta pantalla sin problema.
           </p>
         </div>
 
@@ -286,7 +293,7 @@ export default function EstadoVerificacionLive({
           onClick={onVolverInicio}
           className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
         >
-          Volver al inicio
+          Finalizar
         </button>
       </div>
     );

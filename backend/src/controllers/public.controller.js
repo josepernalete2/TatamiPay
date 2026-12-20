@@ -309,6 +309,16 @@ export async function subirComprobantePublico(req, res, next) {
         : null) ||
       alumno.nombreCompleto;
 
+    const METODOS_VALIDOS = new Set(['PAGO_MOVIL', 'TRANSFERENCIA', 'ZELLE', 'EFECTIVO']);
+    const metodoRaw = String(body.metodoPago || '').trim().toUpperCase().replace(/\s+/g, '_');
+    const metodoPago = METODOS_VALIDOS.has(metodoRaw)
+      ? metodoRaw
+      : dojo.pais === 'VE'
+        ? 'PAGO_MOVIL'
+        : 'TRANSFERENCIA';
+
+    const bancoOrigen =
+      (body.bancoOrigen || datosDesdeTexto?.bancoOrigen || '').toString().trim() || null;
     const telefonoPagador =
       (body.telefonoPagador || body.telefonoOrigen || '').toString().trim() || null;
     const documentoPagador =
@@ -340,6 +350,8 @@ export async function subirComprobantePublico(req, res, next) {
           fechaDetectada,
           fechaLimiteReporte,
           remitenteDetectado,
+          metodoPago,
+          bancoOrigen,
           telefonoPagador,
           documentoPagador,
           estadoValidacion: 'PENDIENTE_BANCO',

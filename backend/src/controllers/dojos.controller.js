@@ -150,6 +150,12 @@ export async function obtenerDashboardDojo(req, res, next) {
                       montoDetectado: Number(ultimoComprobante.montoDetectado),
                       numeroOperacionDetectado: ultimoComprobante.numeroOperacionDetectado,
                       referenciaBancaria: ultimoComprobante.referenciaBancaria,
+                      metodoPago: ultimoComprobante.metodoPago || null,
+                      bancoOrigen: ultimoComprobante.bancoOrigen || null,
+                      telefonoPagador: ultimoComprobante.telefonoPagador || null,
+                      documentoPagador: ultimoComprobante.documentoPagador || null,
+                      aprobadoManualmente: Boolean(ultimoComprobante.aprobadoManualmente),
+                      observaciones: ultimoComprobante.observaciones || null,
                       estadoValidacion: ultimoComprobante.estadoValidacion,
                       estadoVerificacion: ultimoComprobante.estadoVerificacion,
                       motivoRechazo: ultimoComprobante.motivoRechazo,
@@ -1075,6 +1081,12 @@ export async function obtenerDashboardResumido(req, res, next) {
         cuotaId: cuota?.id || null,
         comprobanteId: comp?.id || null,
         archivoUrl: archivoUrlResuelto,
+        metodoPago: comp?.metodoPago || null,
+        bancoOrigen: comp?.bancoOrigen || mov?.bancoOrigen || null,
+        telefonoPagador: comp?.telefonoPagador || null,
+        documentoPagador: comp?.documentoPagador || null,
+        aprobadoManualmente: Boolean(comp?.aprobadoManualmente),
+        observaciones: comp?.observaciones || null,
         monto,
         moneda: dojo.moneda,
         montoLocalCalculado: conversion.montoLocalCalculado,
@@ -1088,10 +1100,16 @@ export async function obtenerDashboardResumido(req, res, next) {
         whatsappChatDirectoUrl: construirWhatsappChatDirectoUrl(alumno.telefono),
       };
 
-      // Bloque 1: Alertas anti-fraude (ALERTA_NO_ENCONTRADO / ALERTA_DUPLICADO / ALERTA_MONTO_DIFERENTE)
+      // Bloque 1: Alertas anti-fraude o reportes pendientes de confirmación manual/híbrida
+      const esReportePorConfirmar = Boolean(
+        comp && cuota?.estado !== 'PAGADA' && estadoVerif === 'EN_VERIFICACION'
+      );
       if (
         cuota?.estado !== 'PAGADA' &&
-        ['ALERTA_NO_ENCONTRADO', 'ALERTA_DUPLICADO', 'ALERTA_MONTO_DIFERENTE'].includes(estadoVerif)
+        (esReportePorConfirmar ||
+          ['ALERTA_NO_ENCONTRADO', 'ALERTA_DUPLICADO', 'ALERTA_MONTO_DIFERENTE'].includes(
+            estadoVerif
+          ))
       ) {
         const aviso = alertaPagoNoVerificado({
           dojo,
@@ -1250,6 +1268,116 @@ export async function rechazarPagoDojo(req, res, next) {
       motivoRechazo: motivoLimpio,
       whatsappAvisoErrorUrl: aviso.url,
       whatsappChatDirectoUrl: construirWhatsappChatDirectoUrl(alumno?.telefono),
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/dojos/:slugDojo/pagos/:pagoId/aprobar
+ * Permite al dueño del dojo aprobar manualmente en 1 clic un pago reportado
+ * (ej. Pago Móvil o transferencia sin correo bancario) marcando la cuota como PAGADA.
+ */
+export async function aprobarPagoDojo(req, res, next) {
+  try {
+    const { dojo } = req;
+    const pagoId = req.params.pagoId || req.params.id;
+    const observacionLimpia =
+      String(req.body?.observaciones || req.body?.observacion || '').trim() ||
+      'Aprobado manualmente por el administrador del dojo.';
+
+    let comprobante = await prisma.comprobanteAlumno.findFirst({
+      where: { id: String(pagoId), dojoId: dojo.id },
+      include: { alumno: true, cuota: true },
+    });
+
+    let cuota = comprobante?.cuota || null;
+    let alumno = comprobante?.alumno || null;
+
+    if (!comprobante) {
+      cuota = await prisma.cuota.findFirst({
+        where: { id: String(pagoId), dojoId: dojo.id },
+        include: {
+          alumno: true,
+          comprobantes: { orderBy: { createdAt: 'desc' }, take: 1 },
+        },
+      });
+      if (!cuota) {
+        return res.status(404).json({
+          ok: false,
+          error: 'No se encontró el pago o cuota especificado en este dojo.',
+        });
+      }
+      alumno = cuota.alumno;
+      comprobante = cuota.comprobantes?.[0] || null;
+    }
+
+    if (cuota.estado === 'PAGADA') {
+      return res.json({
+        ok: true,
+        mensaje: `La cuota de ${alumno.nombreCompleto} ya se encontraba confirmada como pagada.`,
+        pagoId: comprobante?.id || cuota.id,
+        cuotaId: cuota.id,
+        estadoCuota: 'PAGADA',
+        estadoVerificacion: 'VERIFICADO',
+      });
+    }
+
+    const ahora = new Date();
+    const referencia =
+      comprobante?.referenciaBancaria ||
+      comprobante?.numeroOperacionDetectado ||
+      cuota.referenciaBancaria ||
+      null;
+
+    const { cuotaActualizada, comprobanteActualizado } = await prisma.$transaction(async (tx) => {
+      let compAct = null;
+      if (comprobante) {
+        compAct = await tx.comprobanteAlumno.update({
+          where: { id: comprobante.id },
+          data: {
+            estadoValidacion: 'CONCILIADO_AUTO',
+            estadoVerificacion: 'VERIFICADO',
+            verificadoEn: ahora,
+            aprobadoManualmente: true,
+            observaciones: observacionLimpia,
+            motivoRechazo: null,
+          },
+        });
+      }
+
+      const cuoAct = await tx.cuota.update({
+        where: { id: cuota.id },
+        data: {
+          estado: 'PAGADA',
+          estadoVerificacion: 'VERIFICADO',
+          fechaPago: ahora,
+          verificadoEn: ahora,
+          referenciaBancaria: referencia,
+          motivoRechazo: null,
+        },
+      });
+
+      return { cuotaActualizada: cuoAct, comprobanteActualizado: compAct };
+    });
+
+    const confirm = pagoVerificado({
+      dojo,
+      alumno,
+      cuota: { ...cuotaActualizada, montoEsperado: Number(cuotaActualizada.montoEsperado) },
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: `¡Pago confirmado! ${alumno.nombreCompleto} ya figura al día.`,
+      pagoId: comprobanteActualizado?.id || cuotaActualizada.id,
+      cuotaId: cuotaActualizada.id,
+      estadoCuota: cuotaActualizada.estado,
+      estadoVerificacion: cuotaActualizada.estadoVerificacion,
+      aprobadoManualmente: true,
+      observaciones: observacionLimpia,
+      whatsappConfirmacionUrl: confirm.url,
     });
   } catch (error) {
     return next(error);

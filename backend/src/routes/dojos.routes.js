@@ -9,6 +9,7 @@ import {
 import {
   actualizarConfiguracionDojo,
   actualizarMontoCuotaDojo,
+  aprobarPagoDojo,
   callbackGmailOAuth,
   desconectarGmailDojo,
   ejecutarConciliacionManual,
@@ -41,7 +42,8 @@ router.use('/:slugDojo', requireAuth, resolveDojoBySlug, requireDojoAccess);
 router.get('/:slugDojo/dashboard', obtenerDashboardDojo);
 router.get('/:slugDojo/dashboard/resumen', obtenerDashboardResumido);
 
-// Rechazar pago reportado y devolver enlaces listos de WhatsApp
+// Aprobar o rechazar pago reportado (flujo híbrido + alertas)
+router.post('/:slugDojo/pagos/:pagoId/aprobar', aprobarPagoDojo);
 router.post('/:slugDojo/pagos/:id/rechazar', rechazarPagoDojo);
 
 // Configuración comercial y bancaria del Dojo

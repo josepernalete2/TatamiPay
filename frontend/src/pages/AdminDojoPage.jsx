@@ -61,6 +61,7 @@ export default function AdminDojoPage() {
   const [alumnoEnEdicion, setAlumnoEnEdicion] = useState(null);
   const [alumnoDetalleSeleccionado, setAlumnoDetalleSeleccionado] = useState(null);
   const [procesandoId, setProcesandoId] = useState(null);
+  const [aprobandoId, setAprobandoId] = useState(null);
   const [rechazandoId, setRechazandoId] = useState(null);
   const [conciliandoManual, setConciliandoManual] = useState(false);
   const [sincronizandoCuotas, setSincronizandoCuotas] = useState(false);
@@ -261,6 +262,40 @@ export default function AdminDojoPage() {
         message: err.message,
       });
       throw err;
+    }
+  };
+
+  const handleAprobarPago = async (item) => {
+    const pagoId =
+      item.comprobanteId ||
+      item.cuotaActual?.ultimoComprobante?.id ||
+      item.cuotaId ||
+      item.cuotaActual?.id;
+    if (!pagoId) return;
+
+    const nombre = item.nombreCompleto || 'este alumno';
+    if (!window.confirm(`¿Confirmar el pago de ${nombre} y marcar su cuota como pagada?`)) {
+      return;
+    }
+
+    setAprobandoId(pagoId);
+    try {
+      const res = await api.aprobarPago(slugDojo, pagoId);
+      showToast({
+        type: 'success',
+        title: '¡Pago confirmado!',
+        message: res.mensaje,
+      });
+      setAlumnoDetalleSeleccionado(null);
+      await cargarTodo({ silencioso: true });
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo confirmar el pago',
+        message: err.message,
+      });
+    } finally {
+      setAprobandoId(null);
     }
   };
 
@@ -643,7 +678,9 @@ export default function AdminDojoPage() {
             <AlertasPagoTab
               alertas={alertas}
               dojo={dojo}
+              aprobandoId={aprobandoId}
               rechazandoId={rechazandoId}
+              onAprobarPago={handleAprobarPago}
               onRechazarYAvisar={handleRechazarYAvisar}
               onVerDetalle={handleVerDetalleItem}
             />
@@ -757,8 +794,14 @@ export default function AdminDojoPage() {
         dojo={dojo}
         onClose={() => setAlumnoDetalleSeleccionado(null)}
         onRegistrarPagoEfectivo={handleRegistrarEfectivo}
+        onAprobarPago={handleAprobarPago}
         onActualizarMontoCuota={handleActualizarMontoCuota}
         procesandoPago={procesandoId === alumnoDetalleSeleccionado?.id}
+        aprobandoPago={Boolean(
+          aprobandoId &&
+            (aprobandoId === alumnoDetalleSeleccionado?.cuotaActual?.ultimoComprobante?.id ||
+              aprobandoId === alumnoDetalleSeleccionado?.cuotaActual?.id)
+        )}
       />
 
       <AlumnoFormModal

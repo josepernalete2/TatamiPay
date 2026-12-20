@@ -184,8 +184,12 @@ model ComprobanteAlumno {
   verificadoEn             DateTime?
   motivoRechazo            String?
   remitenteDetectado       String?
+  metodoPago               String?
+  bancoOrigen              String?
   telefonoPagador          String?
   documentoPagador         String?
+  aprobadoManualmente      Boolean                     @default(false)
+  observaciones            String?
   estadoValidacion         EstadoValidacionComprobante @default(PENDIENTE_BANCO)
   estadoVerificacion       EstadoVerificacionPago      @default(EN_VERIFICACION)
   createdAt                DateTime                    @default(now())

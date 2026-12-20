@@ -167,6 +167,13 @@ export const api = {
     return request(`/api/dojos/${slugDojo}/dashboard/resumen${suffix}`);
   },
 
+  aprobarPago(slugDojo, pagoId, observaciones = '') {
+    return request(`/api/dojos/${slugDojo}/pagos/${pagoId}/aprobar`, {
+      method: 'POST',
+      body: { observaciones },
+    });
+  },
+
   rechazarPago(slugDojo, pagoId, motivoRechazo = '') {
     return request(`/api/dojos/${slugDojo}/pagos/${pagoId}/rechazar`, {
       method: 'POST',

@@ -29,8 +29,10 @@ export default function DetalleCuotaModal({
   dojo,
   onClose,
   onRegistrarPagoEfectivo,
+  onAprobarPago,
   onActualizarMontoCuota,
   procesandoPago,
+  aprobandoPago = false,
 }) {
   const [editandoMonto, setEditandoMonto] = useState(false);
   const [nuevoMonto, setNuevoMonto] = useState('');
@@ -222,12 +224,27 @@ export default function DetalleCuotaModal({
 
           {/* Comprobante subido por el alumno */}
           {comp && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                  <FileCheck2 className="h-4 w-4 text-slate-600" />
-                  Comprobante informado por el alumno
-                </span>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <FileCheck2 className="h-4 w-4 text-slate-600" />
+                    Comprobante informado por el alumno
+                  </span>
+                  {comp.metodoPago && (
+                    <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-emerald-400">
+                      {comp.metodoPago === 'PAGO_MOVIL'
+                        ? 'Pago Móvil'
+                        : comp.metodoPago === 'TRANSFERENCIA'
+                          ? 'Transferencia'
+                          : comp.metodoPago === 'ZELLE'
+                            ? 'Zelle'
+                            : comp.metodoPago === 'EFECTIVO'
+                              ? 'Efectivo'
+                              : comp.metodoPago}
+                    </span>
+                  )}
+                </div>
                 <span
                   className={`rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                     comp.estadoValidacion === 'CONCILIADO_AUTO'
@@ -237,33 +254,83 @@ export default function DetalleCuotaModal({
                         : 'bg-amber-50 text-amber-800'
                   }`}
                 >
-                  {comp.estadoValidacion === 'CONCILIADO_AUTO'
-                    ? 'Validado con Banco'
-                    : comp.estadoValidacion === 'DISCREPANCIA'
-                      ? 'Discrepancia de Monto'
-                      : 'Aguardando Banco'}
+                  {comp.aprobadoManualmente
+                    ? 'Confirmado manualmente'
+                    : comp.estadoValidacion === 'CONCILIADO_AUTO'
+                      ? 'Validado con Banco'
+                      : comp.estadoValidacion === 'DISCREPANCIA'
+                        ? 'Discrepancia'
+                        : 'Pendiente de confirmación'}
                 </span>
               </div>
-              <div className="mt-2.5 flex items-center justify-between text-xs text-slate-600">
-                <span>
-                  Monto declarado:{' '}
+
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">
+                <div>
+                  <span className="text-[10px] uppercase text-slate-400 block">Monto declarado</span>
                   <strong className="text-slate-900">
                     {formatCurrency(comp.montoDetectado, moneda, pais)}
                   </strong>
-                  {comp.numeroOperacionDetectado ? ` · Ref. #${comp.numeroOperacionDetectado}` : ''}
-                </span>
-                {comp.archivoUrl && (
+                </div>
+                {comp.numeroOperacionDetectado && (
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 block">Referencia</span>
+                    <strong className="font-mono text-slate-900">
+                      #{comp.numeroOperacionDetectado}
+                    </strong>
+                  </div>
+                )}
+                {comp.bancoOrigen && (
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 block">Banco origen</span>
+                    <strong className="text-slate-900">{comp.bancoOrigen}</strong>
+                  </div>
+                )}
+                {comp.telefonoPagador && (
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 block">Teléfono</span>
+                    <strong className="text-slate-900">{comp.telefonoPagador}</strong>
+                  </div>
+                )}
+                {comp.documentoPagador && (
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 block">
+                      {pais === 'VE' ? 'Cédula' : 'DNI'}
+                    </span>
+                    <strong className="text-slate-900">{comp.documentoPagador}</strong>
+                  </div>
+                )}
+              </div>
+
+              {comp.observaciones && (
+                <p className="text-[11px] text-slate-500 italic">{comp.observaciones}</p>
+              )}
+
+              {comp.archivoUrl && (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  {/\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(resolverArchivoUrl(comp.archivoUrl)) && (
+                    <a
+                      href={resolverArchivoUrl(comp.archivoUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <img
+                        src={resolverArchivoUrl(comp.archivoUrl)}
+                        alt="Comprobante"
+                        className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                      />
+                    </a>
+                  )}
                   <a
                     href={resolverArchivoUrl(comp.archivoUrl)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
                   >
-                    <span>Ver archivo</span>
+                    <span>Ver archivo completo</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -271,15 +338,32 @@ export default function DetalleCuotaModal({
         {/* Footer de acciones */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-6 py-3.5">
           {cuota && cuota.estado !== 'PAGADA' ? (
-            <button
-              type="button"
-              disabled={procesandoPago}
-              onClick={() => onRegistrarPagoEfectivo(alumno)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Banknote className="h-4 w-4 text-emerald-400" />
-              <span>Registrar cobro en efectivo (Tatami)</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {comp && onAprobarPago && (
+                <button
+                  type="button"
+                  disabled={aprobandoPago || procesandoPago}
+                  onClick={() => onAprobarPago(alumno)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {aprobandoPago ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  <span>Confirmar pago</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={procesandoPago || aprobandoPago}
+                onClick={() => onRegistrarPagoEfectivo(alumno)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                <Banknote className="h-4 w-4 text-emerald-400" />
+                <span>Cobro en efectivo</span>
+              </button>
+            </div>
           ) : (
             <span className="text-xs font-medium text-emerald-700">
               ✓ Cuota saldada el {formatearFechaAR(cuota?.fechaPago, { incluirHora: false })}
