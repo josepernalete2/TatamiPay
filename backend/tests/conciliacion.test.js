@@ -863,3 +863,98 @@ test('Storage R2: fallback local en dev/test y bloqueo en producción sin creden
     }
   }
 });
+
+test('SMS Pago Móvil VE: BDV, Banesco y Mercantil extraen monto/referencia y concilian automáticamente', async () => {
+  const smsBdv =
+    'BDV: Ha recibido un PagoMovilBDV de 04141234567 por Bs. 1.250,00 Ref: 00849201';
+  const smsBanesco =
+    'Banesco le informa: Recibio Pago Movil de 04241112233 por Bs 1250.00 Nro 992418';
+  const smsMercantil =
+    'Mercantil Tpago: Recibiste VES 1.250,00 del 04161234567. Operacion 00441820';
+
+  const pBdv = parsearCorreoBancario(smsBdv, { pais: 'VE', moneda: 'VES', remitenteEmail: '2661' });
+  assert.equal(pBdv.bancoOrigen, 'Banco de Venezuela (BDV)');
+  assert.equal(pBdv.moneda, 'VES');
+  assert.equal(pBdv.monto, 1250);
+  assert.equal(pBdv.referencia, '00849201');
+  assert.equal(pBdv.telefonoOrigen, '0414-1234567');
+
+  const pBanesco = parsearCorreoBancario(smsBanesco, { pais: 'VE', moneda: 'VES' });
+  assert.equal(pBanesco.bancoOrigen, 'Banesco');
+  assert.equal(pBanesco.moneda, 'VES');
+  assert.equal(pBanesco.monto, 1250);
+  assert.equal(pBanesco.referencia, '992418');
+  assert.equal(pBanesco.telefonoOrigen, '0424-1112233');
+
+  const pMercantil = parsearCorreoBancario(smsMercantil, { pais: 'VE', moneda: 'VES' });
+  assert.equal(pMercantil.bancoOrigen, 'Banco Mercantil');
+  assert.equal(pMercantil.moneda, 'VES');
+  assert.equal(pMercantil.monto, 1250);
+  assert.equal(pMercantil.referencia, '00441820');
+  assert.equal(pMercantil.telefonoOrigen, '0416-1234567');
+
+  // Conciliación automática completa desde SMS BDV contra reporte de alumno (últimos 6 dígitos)
+  const ahora = new Date('2026-12-20T16:00:00Z');
+  const db = crearDbEnMemoria({
+    dojos: [{ id: 'dojo-sms', pais: 'VE', moneda: 'VES' }],
+    alumnos: [
+      {
+        id: 'al-sms-1',
+        dojoId: 'dojo-sms',
+        nombreCompleto: 'Valentina Rojas',
+        dni: 'V-27114502',
+        telefono: '+58 414-1234567',
+        activo: true,
+        titularesAlternativos: [],
+      },
+    ],
+    cuotas: [
+      {
+        id: 'cuota-sms-1',
+        dojoId: 'dojo-sms',
+        alumnoId: 'al-sms-1',
+        mes: 12,
+        anio: 2026,
+        montoEsperado: 1250,
+        estado: 'EN_REVISION',
+        estadoVerificacion: 'EN_VERIFICACION',
+        referenciaBancaria: '849201',
+        createdAt: ahora,
+      },
+    ],
+    comprobantes: [
+      {
+        id: 'comp-sms-1',
+        dojoId: 'dojo-sms',
+        alumnoId: 'al-sms-1',
+        cuotaId: 'cuota-sms-1',
+        montoDetectado: 1250,
+        numeroOperacionDetectado: '849201',
+        referenciaBancaria: '849201',
+        estadoValidacion: 'PENDIENTE_BANCO',
+        estadoVerificacion: 'EN_VERIFICACION',
+        createdAt: ahora,
+      },
+    ],
+    movimientos: [
+      {
+        id: 'mov-sms-1',
+        dojoId: 'dojo-sms',
+        bancoOrigen: pBdv.bancoOrigen,
+        moneda: pBdv.moneda,
+        monto: pBdv.monto,
+        remitenteNombre: pBdv.remitenteNombre,
+        remitenteCuitCuil: pBdv.remitenteCuitCuil,
+        numeroOperacion: pBdv.referencia,
+        fechaAcreditacion: ahora,
+        conciliado: false,
+      },
+    ],
+  });
+
+  const res = await conciliarPagos('dojo-sms', { db, fechaReferencia: ahora });
+  assert.equal(res.totalConciliados, 1);
+  assert.equal(db.state.cuotas[0].estado, 'PAGADA');
+  assert.equal(db.state.cuotas[0].estadoVerificacion, 'VERIFICADO');
+  assert.equal(db.state.movimientos[0].conciliado, true);
+});

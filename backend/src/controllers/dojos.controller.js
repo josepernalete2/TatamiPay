@@ -1584,6 +1584,9 @@ export async function callbackGmailOAuth(req, res) {
     return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=ok`);
   } catch (err) {
     console.warn('⚠️  [Gmail OAuth Callback] Error:', err.message);
+    if (err?.code === 'MISSING_GMAIL_SCOPE') {
+      return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=sin_permiso`);
+    }
     return res.redirect(`${frontendUrl}/admin?tab=configuracion&gmail=error`);
   }
 }

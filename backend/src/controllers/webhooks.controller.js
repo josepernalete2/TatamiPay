@@ -33,13 +33,17 @@ export async function recibirEmailBancoWebhook(req, res, next) {
       textoCorreo =
         req.body.textoCorreo ||
         req.body.rawTextoCorreo ||
+        req.body.cuerpo ||
         req.body.text ||
+        req.body.message ||
+        req.body.content ||
         req.body.body ||
         req.body.html ||
         '';
-      asunto = req.body.asunto || req.body.subject || '';
-      remitenteEmail = req.body.remitenteEmail || req.body.from || '';
-      fechaRecibido = req.body.fechaRecibido || req.body.date || undefined;
+      asunto = req.body.asunto || req.body.subject || req.body.title || '';
+      remitenteEmail =
+        req.body.remitenteEmail || req.body.remitente || req.body.from || req.body.sender || '';
+      fechaRecibido = req.body.fechaRecibido || req.body.date || req.body.timestamp || undefined;
     }
 
     if (!textoCorreo || !String(textoCorreo).trim()) {

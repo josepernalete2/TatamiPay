@@ -17,6 +17,9 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 
+// Confiar en el primer proxy inverso (Render / Railway / Vercel) para express-rate-limit y X-Forwarded-For
+app.set('trust proxy', 1);
+
 // Cabeceras HTTP de seguridad (permitiendo recursos cross-origin para comprobantes)
 app.use(
   helmet({

@@ -5,19 +5,29 @@ import {
   extraerRemitenteNombreUniversal,
   generarReferenciaFallback,
   limpiarTextoCorreo,
+  parsearMontoUniversal,
 } from '../common.js';
 
 export const CATALOGO_BANCOS_VE = [
-  { nombre: 'Banco de Venezuela (BDV)', regex: /\b(banco\s+de\s+venezuela|bdvenlinea|pagomovilbdv|\bbdv\b)\b/i },
+  {
+    nombre: 'Banco de Venezuela (BDV)',
+    regex: /\b(banco\s+de\s+venezuela|bdvenlinea|pagom[oó]vilbdv|bdv|2661|2662)\b/i,
+  },
   { nombre: 'Banesco', regex: /\b(banesco|banesconline)\b/i },
-  { nombre: 'Banco Mercantil', regex: /\b(banco\s*mercantil|mercantil\s+en\s+l[ií]nea|\btpago\b|\bmercantil\b)\b/i },
-  { nombre: 'BBVA Provincial', regex: /\b(bbva\s*provincial|banco\s*provincial|provinet|\bprovincial\b)\b/i },
+  {
+    nombre: 'Banco Mercantil',
+    regex: /\b(banco\s*mercantil|mercantil\s+en\s+l[ií]nea|tpago|mercantil|24024)\b/i,
+  },
+  {
+    nombre: 'BBVA Provincial',
+    regex: /\b(bbva\s*provincial|banco\s*provincial|provinet|dinero\s+r[aá]pido|provincial)\b/i,
+  },
   { nombre: 'Bancamiga', regex: /\b(bancamiga)\b/i },
-  { nombre: 'Banco Nacional de Crédito (BNC)', regex: /\b(banco\s+nacional\s+de\s+cr[eé]dito|bncnet|\bbnc\b)\b/i },
+  { nombre: 'Banco Nacional de Crédito (BNC)', regex: /\b(banco\s+nacional\s+de\s+cr[eé]dito|bncnet|bnc)\b/i },
   { nombre: 'Banplus', regex: /\b(banplus)\b/i },
   { nombre: 'Banco Exterior', regex: /\b(banco\s*exterior|exterior\s+nexu)\b/i },
-  { nombre: 'Banco Bicentenario', regex: /\b(banco\s*bicentenario|\bbicentenario\b)\b/i },
-  { nombre: 'Banco del Tesoro', regex: /\b(banco\s+del\s+tesoro|\btesoro\b)\b/i },
+  { nombre: 'Banco Bicentenario', regex: /\b(banco\s*bicentenario|bicentenario)\b/i },
+  { nombre: 'Banco del Tesoro', regex: /\b(banco\s+del\s+tesoro|tesoro)\b/i },
   { nombre: 'BFC (Banco Fondo Común)', regex: /\b(banco\s+fondo\s+com[uú]n|\bbfc\b)\b/i },
   { nombre: 'Banco Caroní', regex: /\b(banco\s*caron[ií]|\bcaron[ií]\b)\b/i },
   { nombre: 'Banco Activo', regex: /\b(banco\s*activo)\b/i },
@@ -104,6 +114,36 @@ export function extraerZelleExtras(texto = '') {
   return { memo, remitenteEmailDetectado };
 }
 
+export function extraerMontoSmsVE(texto = '') {
+  if (!texto) return null;
+  const patrones = [
+    /(?:Bs\.?\s*[DS]?|VES)\s*[:=-]?\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)/i,
+    /([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)\s*(?:Bs\.?|VES|Bol[ií]vares)\b/i,
+  ];
+  for (const regex of patrones) {
+    const match = texto.match(regex);
+    if (match?.[1]) {
+      const val = parsearMontoUniversal(match[1]);
+      if (val !== null && val > 0) return val;
+    }
+  }
+  return null;
+}
+
+export function extraerReferenciaSmsVE(texto = '') {
+  if (!texto) return null;
+  const patrones = [
+    /(?:ref(?:erencia)?\.?|operaci[oó]n|nro\.?\s*(?:de\s*)?(?:operaci[oó]n|ref(?:erencia)?|comprobante)?|comprobante|secuencia)\s*[:#=-]?\s*([0-9]{4,12})\b/i,
+  ];
+  for (const regex of patrones) {
+    const match = texto.match(regex);
+    if (match?.[1]) {
+      return match[1].trim();
+    }
+  }
+  return null;
+}
+
 export function detectarMonedaVE(texto = '', monedaFallback = 'USD') {
   if (/\b(?:VES|Bol[ií]vares|Bs\.?\s*D?|Bs\.?\s*S?)\b|(?:^|\s)Bs\.?\s*[0-9]/i.test(texto)) {
     return 'VES';
@@ -130,7 +170,7 @@ export function parsearCorreoVE(textoCorreo, metadata = {}) {
 
   const bancoOrigen = detectarBancoVE(textoCombinado, metadata);
   const moneda = detectarMonedaVE(textoCombinado, metadata.moneda || 'USD');
-  const monto = extraerMontoCorreoUniversal(textoCombinado);
+  const monto = extraerMontoSmsVE(textoCombinado) ?? extraerMontoCorreoUniversal(textoCombinado);
   const documentoFiscal = extraerCedulaRifVE(textoCombinado);
   const telefonoOrigen = extraerTelefonoPagoMovilVE(textoCombinado);
   const zelleExtras =
@@ -144,7 +184,8 @@ export function parsearCorreoVE(textoCorreo, metadata = {}) {
       ? `${documentoFiscal} · ${telefonoOrigen}`
       : documentoFiscal || telefonoOrigen || null;
 
-  let referencia = extraerNumeroOperacionUniversal(textoCombinado);
+  let referencia =
+    extraerReferenciaSmsVE(textoCombinado) || extraerNumeroOperacionUniversal(textoCombinado);
   let numeroOperacionAutogenerado = false;
 
   if (!referencia) {

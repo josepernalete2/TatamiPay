@@ -9,6 +9,7 @@ import {
   Mail,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Unlink,
 } from 'lucide-react';
 import api from '../../../services/api.js';
@@ -29,10 +30,14 @@ export default function Step3VerificacionAuto({
   const [sincronizandoAhora, setSincronizandoAhora] = useState(false);
   const [desconectando, setDesconectando] = useState(false);
   const [mostrarAlternativa, setMostrarAlternativa] = useState(false);
+  const [mostrarSmsAndroid, setMostrarSmsAndroid] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  const [copiadoSmsUrl, setCopiadoSmsUrl] = useState(false);
 
+  const esVenezuela = (form?.pais || dojo?.pais || 'VE') === 'VE';
   const gmailConectado = Boolean(dojo?.gmailConectado && dojo?.gmailEmail);
   const correoDestino = correoReceptorTatamiPay || `pagos+${slugDojo}@tatamipay.app`;
+  const urlWebhookSms = `https://tatamipay-api.onrender.com/api/webhooks/email-banco/${slugDojo || dojo?.slug || 'mi-dojo'}`;
 
   const handleConectarGoogle = async () => {
     setConectandoGoogle(true);
@@ -109,11 +114,26 @@ export default function Step3VerificacionAuto({
       showToast({
         type: 'success',
         title: 'Correo copiado',
-        message: 'Pegalo en la configuración de reenvío de tu correo.',
+        message: 'Pégalo en la configuración de reenvío de tu correo.',
       });
       setTimeout(() => setCopiado(false), 2000);
     } catch {
       showToast({ type: 'error', title: 'No se pudo copiar el correo' });
+    }
+  };
+
+  const copiarUrlSms = async () => {
+    try {
+      await navigator.clipboard.writeText(urlWebhookSms);
+      setCopiadoSmsUrl(true);
+      showToast({
+        type: 'success',
+        title: 'Enlace copiado',
+        message: 'Pégalo en tu app de reenvío automático de SMS en Android.',
+      });
+      setTimeout(() => setCopiadoSmsUrl(false), 2000);
+    } catch {
+      showToast({ type: 'error', title: 'No se pudo copiar el enlace' });
     }
   };
 
@@ -233,6 +253,82 @@ export default function Step3VerificacionAuto({
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
             {reg.textos.desconectarCuandoQuieras}
           </p>
+        </div>
+      )}
+
+      {/* AUTOMATIZACIÓN PAGO MÓVIL POR SMS (SOLO VENEZUELA - OPCIONAL ANDROID) */}
+      {esVenezuela && (
+        <div className="rounded-2xl border border-emerald-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMostrarSmsAndroid((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left text-xs font-bold text-emerald-900 hover:bg-emerald-50/60 transition"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
+              <span>Automatizar Pago Móvil por SMS (Opcional - Android)</span>
+            </span>
+            {mostrarSmsAndroid ? (
+              <ChevronUp className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <ChevronDown className="h-4 w-4 shrink-0 text-emerald-600" />
+            )}
+          </button>
+
+          {mostrarSmsAndroid && (
+            <div className="border-t border-emerald-100 p-4 space-y-4 bg-emerald-50/30">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Si tu banco en Venezuela (BDV, Banesco, Mercantil, Bancamiga, Provincial, BNC o
+                Tesoro) solo avisa por SMS cuando recibes un Pago Móvil, puedes reenviar únicamente
+                esos SMS automáticamente para marcar al alumno como solvente al instante.
+              </p>
+
+              <div className="rounded-xl bg-slate-900 text-slate-100 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-400">
+                      Dirección de recepción automática de tu dojo
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs font-bold text-white break-all">
+                      {urlWebhookSms}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={copiarUrlSms}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 transition"
+                  >
+                    {copiadoSmsUrl ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {copiadoSmsUrl ? '¡Copiado!' : 'Copiar enlace'}
+                  </button>
+                </div>
+
+                <ol className="space-y-2 text-xs text-slate-300">
+                  <li>
+                    <strong className="text-white">1.</strong> Instala una app gratuita de reenvío
+                    de SMS en tu Android (ej. <strong className="text-white">SMS Forwarder</strong>
+                    ).
+                  </li>
+                  <li>
+                    <strong className="text-white">2.</strong> Crea una regla filtrando{' '}
+                    <strong className="text-white">únicamente</strong> el número corto o texto de tu
+                    banco (ej. <span className="font-mono text-emerald-300">PagoMovilBDV</span>,{' '}
+                    <span className="font-mono text-emerald-300">Banesco</span> o{' '}
+                    <span className="font-mono text-emerald-300">Mercantil</span>).
+                  </li>
+                  <li>
+                    <strong className="text-white">3.</strong> Elige reenviar por destino web (POST
+                    JSON con <span className="font-mono text-emerald-300">{'{"text":"..."}'}</span>)
+                    al enlace de arriba, o reenvía los SMS directo a tu Gmail conectado.
+                  </li>
+                </ol>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

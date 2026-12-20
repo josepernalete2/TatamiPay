@@ -129,11 +129,19 @@ export default function AdminDojoPage() {
         message: 'Ya verificaremos tus pagos automáticamente.',
       });
       cargarTodo({ silencioso: true });
+    } else if (gmailParam === 'sin_permiso') {
+      showToast({
+        type: 'warning',
+        title: 'Falta marcar el permiso de lectura en Google',
+        message:
+          'Vuelve a pulsar "Conectar con Google" y marca la casilla "Ver tus mensajes de correo electrónico".',
+        duration: 8000,
+      });
     } else if (gmailParam === 'error') {
       showToast({
         type: 'error',
         title: 'No se pudo conectar tu cuenta de Google',
-        message: 'Intentá nuevamente desde el paso 3 de configuración.',
+        message: 'Intenta nuevamente desde el paso 3 de configuración.',
       });
     }
 

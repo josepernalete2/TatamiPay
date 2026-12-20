@@ -6,9 +6,11 @@ import { getJwtSecret } from '../middlewares/auth.middleware.js';
 import { conciliarPagos } from './conciliacion.service.js';
 import { parsearCorreoBancario } from './parsers/index.js';
 
+const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const GMAIL_SCOPES = [
-  'https://www.googleapis.com/auth/gmail.readonly',
+  GMAIL_READONLY_SCOPE,
   'https://www.googleapis.com/auth/userinfo.email',
+  'https://www.googleapis.com/auth/userinfo.profile',
 ];
 
 const QUERY_BANCOS_GMAIL =
@@ -69,6 +71,7 @@ export function generarUrlAutorizacion(dojoId) {
   return oauth2Client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
+    include_granted_scopes: true,
     scope: GMAIL_SCOPES,
     state,
   });
@@ -91,6 +94,31 @@ export async function procesarCallback(code, state) {
   const oauth2Client = crearOAuth2Client();
   const { tokens } = await oauth2Client.getToken(String(code));
   oauth2Client.setCredentials(tokens);
+
+  // Validar estrictamente que el usuario marcó la casilla de lectura de correos (gmail.readonly)
+  let scopesOtorgados = String(tokens.scope || '')
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (scopesOtorgados.length === 0 && tokens.access_token) {
+    try {
+      const info = await oauth2Client.getTokenInfo(tokens.access_token);
+      if (Array.isArray(info?.scopes)) {
+        scopesOtorgados = info.scopes;
+      }
+    } catch {
+      // Si getTokenInfo falla, continuamos con el arreglo vacío para que falle el chequeo de scope
+    }
+  }
+
+  if (!scopesOtorgados.includes(GMAIL_READONLY_SCOPE)) {
+    const err = new Error(
+      'Falta el permiso de lectura de correos. Vuelve a conectar con Google y marca la casilla "Ver tus mensajes de correo electrónico".'
+    );
+    err.code = 'MISSING_GMAIL_SCOPE';
+    throw err;
+  }
 
   // Obtener correo de la cuenta autorizada
   let gmailEmail = null;
