@@ -110,6 +110,13 @@ export const api = {
     });
   },
 
+  cambiarEmail(passwordActual, emailNuevo) {
+    return request('/api/auth/change-email', {
+      method: 'POST',
+      body: { passwordActual, emailNuevo },
+    });
+  },
+
   // SuperAdmin Multi-Dojo
   superadminListarDojos() {
     return request('/api/superadmin/dojos');

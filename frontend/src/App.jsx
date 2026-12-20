@@ -53,6 +53,7 @@ export default function App() {
               />
 
               {/* Panel de Administración del Dojo (Dueño Academia + Auditoría SuperAdmin) */}
+              <Route path="/onboarding" element={<RedirectAdminIndex />} />
               <Route path="/admin" element={<RedirectAdminIndex />} />
               <Route
                 path="/admin/:slugDojo"

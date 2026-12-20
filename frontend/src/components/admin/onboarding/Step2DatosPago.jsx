@@ -111,7 +111,7 @@ export default function Step2DatosPago({ form, onChange }) {
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Día límite de pago
+            Día límite de pago <span className="font-normal text-slate-400">(Opcional)</span>
           </label>
           <input
             type="number"
@@ -240,7 +240,7 @@ export default function Step2DatosPago({ form, onChange }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tasa BCV USD (Bs.)
+                Tasa BCV USD <span className="font-normal text-slate-400">(Opcional)</span>
               </label>
               <input
                 type="text"
@@ -253,7 +253,7 @@ export default function Step2DatosPago({ form, onChange }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tasa Euro BCV (Bs.)
+                Tasa Euro BCV <span className="font-normal text-slate-400">(Opcional)</span>
               </label>
               <input
                 type="text"
@@ -266,7 +266,7 @@ export default function Step2DatosPago({ form, onChange }) {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Correo Zelle (opcional)
+                Correo Zelle <span className="font-normal text-slate-400">(Opcional)</span>
               </label>
               <input
                 type="email"
@@ -294,7 +294,8 @@ export default function Step2DatosPago({ form, onChange }) {
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              CBU o CVU (22 dígitos)
+              CBU o CVU (22 dígitos){' '}
+              <span className="font-normal text-slate-400">(Opcional)</span>
             </label>
             <input
               type="text"

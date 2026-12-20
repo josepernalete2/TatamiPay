@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  cambiarEmail,
   cambiarPassword,
   login,
   obtenerSesionActual,
@@ -13,5 +14,6 @@ router.post('/login', login);
 router.post('/register-dojo', registrarDojoPublico);
 router.get('/me', requireAuth, obtenerSesionActual);
 router.post('/change-password', requireAuth, cambiarPassword);
+router.post('/change-email', requireAuth, cambiarEmail);
 
 export default router;

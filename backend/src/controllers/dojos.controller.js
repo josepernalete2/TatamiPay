@@ -489,6 +489,34 @@ export async function actualizarConfiguracionDojo(req, res, next) {
       data.nombre = nombreLimpio;
     }
 
+    if (body.slug !== undefined) {
+      const slugNorm = String(body.slug || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40);
+
+      if (!slugNorm || slugNorm.length < 2) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El enlace público (slug) debe tener al menos 2 caracteres alfanuméricos.',
+        });
+      }
+
+      if (slugNorm !== dojo.slug) {
+        const slugOcupado = await prisma.dojo.findUnique({ where: { slug: slugNorm } });
+        if (slugOcupado && slugOcupado.id !== dojo.id) {
+          return res.status(409).json({
+            ok: false,
+            error: `El enlace "/pagar/${slugNorm}" ya está en uso por otra academia. Elige otro.`,
+          });
+        }
+        data.slug = slugNorm;
+      }
+    }
+
     if (body.nombreEncargado !== undefined) {
       data.nombreEncargado = body.nombreEncargado ? String(body.nombreEncargado).trim() : null;
     }
@@ -1239,15 +1267,19 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
     const pais = String(dojo.pais || '').toUpperCase();
     const checks = [];
 
-    // 1. País configurado
+    // 1. Nombre, enlace público y país
     const paisValido = pais === 'AR' || pais === 'VE';
+    const nombreValido = Boolean(dojo.nombre?.trim() && dojo.nombre.trim().length >= 2);
+    const slugValido = Boolean(dojo.slug?.trim() && dojo.slug.trim().length >= 2);
     checks.push({
       id: 'pais',
-      titulo: 'País y moneda',
-      ok: paisValido,
-      mensaje: paisValido
-        ? `Tu academia está configurada en modo ${pais === 'AR' ? 'Argentina (ARS)' : `Venezuela (${dojo.moneda})`}.`
-        : 'Falta elegir el país de tu academia (Argentina o Venezuela).',
+      titulo: 'Nombre, enlace público y país',
+      ok: paisValido && nombreValido && slugValido,
+      obligatorio: true,
+      mensaje:
+        paisValido && nombreValido && slugValido
+          ? `${dojo.nombre} (/pagar/${dojo.slug}) en modo ${pais === 'AR' ? 'Argentina (ARS)' : `Venezuela (${dojo.moneda})`}.`
+          : 'Falta definir el nombre real de tu dojo, su enlace público o el país.',
     });
 
     // 2. Datos bancarios para cobrar
@@ -1277,24 +1309,26 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
     }
     checks.push({
       id: 'datosBancarios',
-      titulo: 'Datos bancarios de cobro',
+      titulo: 'Método de pago principal',
       ok: datosBancariosOk,
+      obligatorio: true,
       mensaje: mensajeBanco,
     });
 
-    // 3. WhatsApp del dojo
+    // 3. WhatsApp del dojo (Opcional)
     const telDigitos = String(dojo.telefonoWhatsapp || '').replace(/\D/g, '');
     const whatsappOk = telDigitos.length >= 8;
     checks.push({
       id: 'whatsapp',
-      titulo: 'WhatsApp del dojo',
+      titulo: 'WhatsApp del dojo (Opcional)',
       ok: whatsappOk,
+      obligatorio: false,
       mensaje: whatsappOk
         ? `Número de WhatsApp conectado (${dojo.telefonoWhatsapp}).`
-        : 'Todavía no cargaste tu número de WhatsApp para recibir avisos y enviar recordatorios.',
+        : 'Opcional: puedes agregarlo después para recibir avisos directos de tus alumnos.',
     });
 
-    // 4. Correo de alertas bancarias (Gmail OAuth, IMAP propio o buzón maestro)
+    // 4. Correo de alertas bancarias (Gmail OAuth obligatorio para automatización)
     const gmailOAuthConectado = Boolean(dojo.gmailConectado && dojo.gmailEmail);
     const imapPropioConfigurado = Boolean(dojo.imapUser && dojo.imapPassEncrypted);
     const imapMaestroConfigurado = Boolean(
@@ -1321,7 +1355,7 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
           mensajeCorreo = `Conexión verificada con tu correo ${dojo.imapUser}. TatamiPay ya lee tus avisos bancarios automáticamente.`;
         } catch {
           correoOk = false;
-          mensajeCorreo = `No pudimos iniciar sesión en ${dojo.imapUser}. Revisá que la Contraseña de Aplicación de 16 letras sea correcta.`;
+          mensajeCorreo = `No pudimos iniciar sesión en ${dojo.imapUser}. Revisa que la Contraseña de Aplicación de 16 letras sea correcta.`;
         }
       } else {
         correoOk = true;
@@ -1329,22 +1363,24 @@ export async function probarConexionConfiguracionDojo(req, res, next) {
       }
     } else if (imapMaestroConfigurado && dojo.emailReceptor) {
       correoOk = true;
-      mensajeCorreo = `Buzón automático activo para ${dojo.emailReceptor}. Recordá reenviar allí los avisos de tu banco.`;
+      mensajeCorreo = `Buzón automático activo para ${dojo.emailReceptor}. Recuerda reenviar allí los avisos de tu banco.`;
     } else {
       correoOk = false;
       mensajeCorreo =
-        'Todavía no conectaste el correo donde llegan los avisos de tu banco. Conectalo con tu Gmail/Outlook para activar la verificación automática.';
+        'Conecta tu cuenta de Gmail en el Paso 3 para activar la verificación automática de pagos.';
     }
 
     checks.push({
       id: 'correoBanco',
-      titulo: 'Correo de alertas bancarias',
+      titulo: 'Conexión de Gmail (verificación automática)',
       ok: correoOk,
+      obligatorio: true,
       mensaje: mensajeCorreo,
     });
 
-    const listoParaOperar = checks.every((c) => c.ok);
-    const pendientes = checks.filter((c) => !c.ok);
+    const checksObligatorios = checks.filter((c) => c.obligatorio !== false);
+    const listoParaOperar = checksObligatorios.every((c) => c.ok);
+    const pendientes = checksObligatorios.filter((c) => !c.ok);
 
     if (listoParaOperar && !dojo.onboardingCompletado) {
       await prisma.dojo.update({

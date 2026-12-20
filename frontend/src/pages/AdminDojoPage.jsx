@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,12 +7,14 @@ import {
   ChevronRight,
   Download,
   Loader2,
+  LogOut,
   MessageCircle,
   RefreshCw,
   Settings,
   UserPlus,
 } from 'lucide-react';
 import api from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { formatCurrency, formatearPeriodo } from '../utils/formatters.js';
 import { descargarReporteCuotasCSV } from '../utils/exportCsv.js';
@@ -30,7 +32,9 @@ import TasasBadgeBar from '../components/admin/TasasBadgeBar.jsx';
 
 export default function AdminDojoPage() {
   const { slugDojo = 'mi-dojo' } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { usuario, cerrarSesion, refrescarSesion } = useAuth();
   const { showToast } = useToast();
 
   const ahoraInicial = new Date();
@@ -346,6 +350,66 @@ export default function AdminDojoPage() {
             Reintentar
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // Bloqueo obligatorio de onboarding al primer ingreso para ADMIN_DOJO
+  const requiereOnboardingObligatorio = Boolean(
+    usuario?.rol === 'ADMIN_DOJO' && dojo && !dojo.onboardingCompletado
+  );
+
+  if (requiereOnboardingObligatorio) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900">
+        <header className="border-b border-slate-800 bg-[#0F172A] text-white">
+          <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-sm font-black text-slate-950">
+                TP
+              </div>
+              <div>
+                <p className="text-sm font-extrabold tracking-tight text-white">
+                  Configuración inicial obligatoria
+                </p>
+                <p className="text-xs text-slate-400">
+                  Completa estos pasos para activar tu dojo y desbloquear tu panel
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={cerrarSesion}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
+          <ConfiguracionDojoTab
+            dojo={dojo}
+            slugDojo={slugDojo}
+            estadoAutomatizacion={estadoAutomatizacion}
+            pasoInicial={pasoWizardInicial}
+            modoOnboardingObligatorio
+            onSlugCambiado={(nuevoSlug) => {
+              navigate(`/admin/${nuevoSlug}`, { replace: true });
+            }}
+            onOnboardingCompletado={async (slugFinal) => {
+              await refrescarSesion();
+              if (slugFinal && slugFinal !== slugDojo) {
+                navigate(`/admin/${slugFinal}`, { replace: true });
+              } else {
+                await cargarTodo({ silencioso: true });
+              }
+            }}
+            onConfigActualizada={() => cargarTodo({ silencioso: true })}
+          />
+        </main>
       </div>
     );
   }
@@ -671,6 +735,9 @@ export default function AdminDojoPage() {
             slugDojo={slugDojo}
             estadoAutomatizacion={estadoAutomatizacion}
             pasoInicial={pasoWizardInicial}
+            onSlugCambiado={(nuevoSlug) => {
+              navigate(`/admin/${nuevoSlug}`, { replace: true });
+            }}
             onConfigActualizada={() => cargarTodo({ silencioso: true })}
           />
         </div>

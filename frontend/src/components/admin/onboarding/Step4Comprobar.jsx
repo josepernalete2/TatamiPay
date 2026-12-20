@@ -3,16 +3,19 @@ import { AlertCircle, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 export default function Step4Comprobar({
   probando,
   diagnostico,
+  modoOnboardingObligatorio = false,
   onProbarConfiguracion,
   onIrAPaso,
 }) {
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-extrabold text-slate-900">Comprobar mi configuración</h2>
+        <h2 className="text-lg font-extrabold text-slate-900">
+          {modoOnboardingObligatorio ? 'Activar mi Dojo' : 'Comprobar mi configuración'}
+        </h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Revisamos que tu país, tus datos de cobro, tu WhatsApp y tu correo de avisos estén listos
-          para empezar.
+          Verificamos los requisitos obligatorios: nombre y enlace del dojo, método de pago
+          principal y conexión de Gmail.
         </p>
       </div>
 
@@ -26,12 +29,14 @@ export default function Step4Comprobar({
           {probando ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Revisando tu configuración...
+              Verificando configuración...
             </>
           ) : (
             <>
               <Sparkles className="h-4 w-4" />
-              Probar mi configuración
+              {modoOnboardingObligatorio
+                ? 'Finalizar configuración y entrar al panel'
+                : 'Probar mi configuración'}
             </>
           )}
         </button>
@@ -60,6 +65,7 @@ export default function Step4Comprobar({
                   : item.id === 'datosBancarios'
                     ? 2
                     : 3;
+              const esOpcional = item.obligatorio === false;
 
               return (
                 <div
@@ -67,14 +73,20 @@ export default function Step4Comprobar({
                   className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 ${
                     item.ok
                       ? 'border-emerald-200 bg-white'
-                      : 'border-amber-200 bg-amber-50/40'
+                      : esOpcional
+                        ? 'border-slate-200 bg-slate-50/60'
+                        : 'border-amber-200 bg-amber-50/40'
                   }`}
                 >
                   <div className="flex items-start gap-2.5">
                     {item.ok ? (
                       <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
                     ) : (
-                      <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                      <AlertCircle
+                        className={`h-5 w-5 shrink-0 mt-0.5 ${
+                          esOpcional ? 'text-slate-400' : 'text-amber-600'
+                        }`}
+                      />
                     )}
                     <div>
                       <p className="text-sm font-bold text-slate-900">{item.titulo}</p>
@@ -87,7 +99,7 @@ export default function Step4Comprobar({
                       onClick={() => onIrAPaso(pasoDestino)}
                       className="shrink-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
                     >
-                      Completar
+                      {esOpcional ? 'Configurar' : 'Completar'}
                     </button>
                   )}
                 </div>

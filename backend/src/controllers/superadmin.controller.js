@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import prisma from '../lib/prisma.js';
 
@@ -139,10 +140,10 @@ export async function crearDojoYAdmin(req, res, next) {
       datosPagoMovil,
       identificadorFiscalLabel,
       datosTransferenciaLabel,
-      aliasCbu,
+      aliasCbu = '',
       cbuCvu = '',
-      bancoPrincipal = 'Banesco',
-      cuotaMensualBase = 30,
+      bancoPrincipal,
+      cuotaMensualBase,
       diaVencimientoDefault = 10,
       emailReceptor,
       telefonoWhatsapp,
@@ -151,48 +152,58 @@ export async function crearDojoYAdmin(req, res, next) {
       adminPassword,
     } = req.body || {};
 
-    if (!nombre || !aliasCbu || !adminNombre || !adminEmail || !adminPassword) {
+    if (!adminEmail || !adminPassword) {
       return res.status(400).json({
         ok: false,
-        error:
-          'Completá los datos obligatorios del Dojo (`nombre`, `aliasCbu`) y de su administrador (`adminNombre`, `adminEmail`, `adminPassword`).',
+        error: 'Ingresa el correo electrónico del dueño y una contraseña temporal.',
       });
     }
 
-    const slugFinal = normalizarSlug(slug || nombre);
-    if (!slugFinal || slugFinal.length < 2) {
+    const emailAdminNorm = String(adminEmail).trim().toLowerCase();
+    if (!emailAdminNorm.includes('@')) {
       return res.status(400).json({
         ok: false,
-        error: 'El slug del dojo debe tener al menos 2 caracteres alfanuméricos.',
+        error: 'Ingresa un correo electrónico válido para el dueño del dojo.',
       });
     }
 
     if (String(adminPassword).length < 6) {
       return res.status(400).json({
         ok: false,
-        error: 'La contraseña inicial del administrador debe tener al menos 6 caracteres.',
+        error: 'La contraseña temporal debe tener al menos 6 caracteres.',
       });
     }
 
-    const emailAdminNorm = String(adminEmail).trim().toLowerCase();
-
-    const [dojoDuplicado, usuarioDuplicado] = await Promise.all([
-      prisma.dojo.findUnique({ where: { slug: slugFinal } }),
-      prisma.usuario.findUnique({ where: { email: emailAdminNorm } }),
-    ]);
-
-    if (dojoDuplicado) {
-      return res.status(409).json({
-        ok: false,
-        error: `Ya existe un dojo con el identificador "${slugFinal}". Elegí otro slug.`,
-      });
-    }
-
+    const usuarioDuplicado = await prisma.usuario.findUnique({
+      where: { email: emailAdminNorm },
+    });
     if (usuarioDuplicado) {
       return res.status(409).json({
         ok: false,
         error: `Ya existe un usuario registrado con el correo "${emailAdminNorm}".`,
       });
+    }
+
+    // Generar slug único (si no se envía, usar slug temporal automático "dojo-xxxxxx")
+    let slugFinal = slug ? normalizarSlug(slug) : '';
+    if (slugFinal) {
+      if (slugFinal.length < 2) {
+        return res.status(400).json({
+          ok: false,
+          error: 'El slug del dojo debe tener al menos 2 caracteres alfanuméricos.',
+        });
+      }
+      const dojoDuplicado = await prisma.dojo.findUnique({ where: { slug: slugFinal } });
+      if (dojoDuplicado) {
+        return res.status(409).json({
+          ok: false,
+          error: `Ya existe un dojo con el identificador "${slugFinal}". Elige otro slug.`,
+        });
+      }
+    } else {
+      do {
+        slugFinal = `dojo-${crypto.randomBytes(3).toString('hex')}`;
+      } while (await prisma.dojo.findUnique({ where: { slug: slugFinal } }));
     }
 
     const paisNorm = String(pais).toUpperCase() === 'AR' ? 'AR' : 'VE';
@@ -224,16 +235,24 @@ export async function crearDojoYAdmin(req, res, next) {
           : String(datosPagoMovil).trim()
         : null;
 
+    const nombreFinal = String(nombre || '').trim() || 'Mi Dojo';
+    const nombreAdminFinal =
+      String(adminNombre || '').trim() || emailAdminNorm.split('@')[0] || 'Administrador';
+    const bancoFinal =
+      String(bancoPrincipal || '').trim() ||
+      (paisNorm === 'AR' ? 'Mercado Pago' : '0102 - Banco de Venezuela (BDV)');
+    const cuotaFinal =
+      Number(cuotaMensualBase) > 0 ? Number(cuotaMensualBase) : paisNorm === 'AR' ? 35000 : 30;
+
     const passwordHash = await bcrypt.hash(String(adminPassword), 10);
     const correoReceptorFinal =
-      (emailReceptor && String(emailReceptor).trim()) ||
-      `tatamipay.pagos+${slugFinal}@gmail.com`;
+      (emailReceptor && String(emailReceptor).trim().toLowerCase()) || emailAdminNorm;
 
     const { nuevoDojo, nuevoAdmin } = await prisma.$transaction(async (tx) => {
-      const aliasTrim = String(aliasCbu).trim();
+      const aliasTrim = String(aliasCbu || '').trim();
       const dojoCreado = await tx.dojo.create({
         data: {
-          nombre: String(nombre).trim(),
+          nombre: nombreFinal,
           slug: slugFinal,
           pais: paisNorm,
           moneda: monedaNorm,
@@ -244,21 +263,22 @@ export async function crearDojoYAdmin(req, res, next) {
           datosTransferenciaLabel: labelTransfFinal,
           aliasCbu: paisNorm === 'AR' ? aliasTrim.toUpperCase() : aliasTrim,
           cbuCvu: String(cbuCvu || '').trim(),
-          bancoPrincipal: String(bancoPrincipal).trim(),
+          bancoPrincipal: bancoFinal,
           emailReceptor: correoReceptorFinal,
           telefonoWhatsapp:
             telefonoWhatsapp && String(telefonoWhatsapp).trim()
               ? String(telefonoWhatsapp).trim()
               : null,
-          cuotaMensualBase: Number(cuotaMensualBase) || 30,
+          cuotaMensualBase: cuotaFinal,
           diaVencimientoDefault: Number.parseInt(diaVencimientoDefault, 10) || 10,
+          onboardingCompletado: false,
           activo: true,
         },
       });
 
       const adminCreado = await tx.usuario.create({
         data: {
-          nombre: String(adminNombre).trim(),
+          nombre: nombreAdminFinal,
           email: emailAdminNorm,
           passwordHash,
           rol: 'ADMIN_DOJO',
@@ -272,7 +292,7 @@ export async function crearDojoYAdmin(req, res, next) {
 
     return res.status(201).json({
       ok: true,
-      mensaje: `Dojo "${nuevoDojo.nombre}" y su cuenta administradora fueron creados con éxito.`,
+      mensaje: `Cuenta creada en modo borrador para ${nuevoAdmin.email}. El dueño completará su dojo al iniciar sesión.`,
       dojo: {
         ...nuevoDojo,
         cuotaMensualBase: Number(nuevoDojo.cuotaMensualBase),
@@ -283,6 +303,7 @@ export async function crearDojoYAdmin(req, res, next) {
         email: nuevoAdmin.email,
         rol: nuevoAdmin.rol,
       },
+      passwordTemporal: String(adminPassword),
     });
   } catch (error) {
     return next(error);

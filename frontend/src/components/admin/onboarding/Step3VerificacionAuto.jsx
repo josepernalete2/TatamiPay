@@ -119,9 +119,16 @@ export default function Step3VerificacionAuto({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-extrabold text-slate-900">Verificación automática de pagos</h2>
-        <p className="mt-0.5 text-xs text-slate-500">{reg.textos.conectaCorreoDesc}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-extrabold text-slate-900">
+            Verificación automática de pagos <span className="text-rose-600">*</span>
+          </h2>
+          <p className="mt-0.5 text-xs text-slate-500">{reg.textos.conectaCorreoDesc}</p>
+        </div>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+          Obligatorio para automatizar
+        </span>
       </div>
 
       {/* TARJETA PRINCIPAL: CONEXIÓN CON GOOGLE EN 1 CLIC */}

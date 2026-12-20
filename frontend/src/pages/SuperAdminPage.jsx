@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Plus,
   Power,
+  RefreshCw,
   Save,
   Search,
   ShieldCheck,
@@ -50,27 +51,12 @@ export default function SuperAdminPage() {
   const [busqueda, setBusqueda] = useState('');
   const [procesandoId, setProcesandoId] = useState(null);
 
-  // Modal Dar de Alta Nuevo Dojo
+  // Modal Dar de Alta Nuevo Dojo (Creación rápida en 3 campos)
   const [modalAltaAbierto, setModalAltaAbierto] = useState(false);
   const [guardandoAlta, setGuardandoAlta] = useState(false);
-  const [slugEditadoManual, setSlugEditadoManual] = useState(false);
+  const [resultadoAlta, setResultadoAlta] = useState(null);
   const [formAlta, setFormAlta] = useState({
     pais: 'VE',
-    moneda: 'USD',
-    tasaBcv: '',
-    tasaEuro: '',
-    nombre: '',
-    slug: '',
-    bancoPrincipal: REGIONAL_CONFIG.VE.bancos[1],
-    pmTelefono: '',
-    pmCedulaRif: '',
-    aliasCbu: '',
-    cbuCvu: '',
-    emailReceptor: '',
-    telefonoWhatsapp: '',
-    cuotaMensualBase: '30',
-    diaVencimientoDefault: '10',
-    adminNombre: '',
     adminEmail: '',
     adminPassword: '',
   });
@@ -209,113 +195,79 @@ export default function SuperAdminPage() {
     }
   };
 
+  const generarPasswordAleatoria = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+    let sufijo = '';
+    for (let i = 0; i < 6; i += 1) {
+      sufijo += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return `Tatami${sufijo}!`;
+  };
+
   const abrirModalAlta = () => {
+    setResultadoAlta(null);
     setFormAlta({
       pais: 'VE',
-      moneda: 'USD',
-      tasaBcv: '',
-      tasaEuro: '',
-      nombre: '',
-      slug: '',
-      bancoPrincipal: REGIONAL_CONFIG.VE.bancos[1],
-      pmTelefono: '',
-      pmCedulaRif: '',
-      aliasCbu: '',
-      cbuCvu: '',
-      emailReceptor: '',
-      telefonoWhatsapp: '',
-      cuotaMensualBase: '30',
-      diaVencimientoDefault: '10',
-      adminNombre: '',
       adminEmail: '',
-      adminPassword: '',
+      adminPassword: generarPasswordAleatoria(),
     });
-    setSlugEditadoManual(false);
     setModalAltaAbierto(true);
   };
 
-  const handleCambioNombreDojo = (valor) => {
-    setFormAlta((prev) => ({
-      ...prev,
-      nombre: valor,
-      slug: slugEditadoManual ? prev.slug : slugifyNombre(valor),
-    }));
+  const construirMensajeWhatsappAcceso = (res) => {
+    const reg = getRegionalConfig(res.dojo?.pais || 'VE');
+    return [
+      `¡Hola! 🥋 Ya está lista tu cuenta de *TatamiPay* (${reg.bandera} ${reg.nombre}).`,
+      '',
+      `🔗 *Ingresa aquí:* https://tatami-pay.vercel.app/login`,
+      `📧 *Correo:* ${res.administrador.email}`,
+      `🔑 *Contraseña temporal:* ${res.passwordTemporal}`,
+      '',
+      'Al iniciar sesión te guiará un asistente rápido de 2 minutos para poner el nombre de tu dojo, tus datos de cobro y conectar tu Gmail.',
+      'Luego podrás cambiar tu contraseña desde *Ajustes → Mi cuenta*.',
+    ].join('\n');
   };
 
-  const handleCambioPaisAlta = (nuevoPais) => {
-    const reg = getRegionalConfig(nuevoPais);
-    setFormAlta((prev) => ({
-      ...prev,
-      pais: nuevoPais,
-      moneda: reg.monedaDefault,
-      bancoPrincipal: nuevoPais === 'VE' ? reg.bancos[1] : reg.bancos[0],
-      cuotaMensualBase: nuevoPais === 'AR' ? '35000' : '30',
-    }));
+  const copiarAccesoWhatsapp = async (res) => {
+    const texto = construirMensajeWhatsappAcceso(res);
+    try {
+      await navigator.clipboard.writeText(texto);
+      showToast({
+        type: 'success',
+        title: 'Mensaje copiado para WhatsApp',
+        description: 'Pégalo directamente en el chat del dueño del dojo.',
+      });
+    } catch {
+      showToast({ type: 'error', title: 'No se pudo copiar al portapapeles' });
+    }
   };
 
   const handleCrearNuevoDojo = async (e) => {
     e.preventDefault();
     setGuardandoAlta(true);
     try {
-      const esVe = formAlta.pais === 'VE';
-      const reg = getRegionalConfig(formAlta.pais);
-      const datosPagoMovil = esVe
-        ? serializeDatosPagoMovil({
-            banco: formAlta.bancoPrincipal,
-            telefono: formAlta.pmTelefono,
-            cedulaRif: formAlta.pmCedulaRif,
-            metodosHabilitados: reg.metodosPago,
-          })
-        : null;
-
-      const resumenPm = esVe ? formatearResumenPagoMovil(datosPagoMovil) : '';
-      const aliasFinal = esVe
-        ? resumenPm || 'Pago Móvil / Transferencia'
-        : formAlta.aliasCbu.trim().toUpperCase();
-
       const res = await api.superadminCrearDojo({
         pais: formAlta.pais,
-        moneda: formAlta.moneda,
-        tasaBcv: esVe && formAlta.tasaBcv !== '' ? Number(formAlta.tasaBcv) : null,
-        tasaEuro: esVe && formAlta.tasaEuro !== '' ? Number(formAlta.tasaEuro) : null,
-        datosPagoMovil,
-        identificadorFiscalLabel: reg.identificadorFiscalLabel,
-        datosTransferenciaLabel: reg.datosTransferenciaLabel,
-        nombre: formAlta.nombre,
-        slug: formAlta.slug,
-        bancoPrincipal: formAlta.bancoPrincipal,
-        aliasCbu: aliasFinal,
-        cbuCvu: formAlta.cbuCvu,
-        emailReceptor: formAlta.emailReceptor.trim() || undefined,
-        telefonoWhatsapp: formAlta.telefonoWhatsapp.trim() || null,
-        cuotaMensualBase: Number(formAlta.cuotaMensualBase),
-        diaVencimientoDefault: Number.parseInt(formAlta.diaVencimientoDefault, 10) || 10,
-        adminNombre: formAlta.adminNombre,
-        adminEmail: formAlta.adminEmail,
+        adminEmail: formAlta.adminEmail.trim().toLowerCase(),
         adminPassword: formAlta.adminPassword,
       });
 
-      const textoCredenciales = `TatamiPay (${reg.nombre}) — Acceso ${res.dojo.nombre}\nPanel Admin: ${window.location.origin}/login\nUsuario: ${formAlta.adminEmail}\nClave inicial: ${formAlta.adminPassword}\nLink de Pago Alumnos: ${window.location.origin}/pagar/${res.dojo.slug}`;
-      try {
-        await navigator.clipboard.writeText(textoCredenciales);
-      } catch {
-        // Ignorar si portapapeles no disponible
-      }
+      setResultadoAlta({
+        ...res,
+        passwordTemporal: res.passwordTemporal || formAlta.adminPassword,
+      });
 
       showToast({
         type: 'success',
-        title: `¡${res.dojo.nombre} (${reg.bandera}) creado con éxito!`,
-        description:
-          'Se copiaron al portapapeles las credenciales y el link de alumnos para entregar al dueño.',
-        duration: 6500,
+        title: 'Cuenta creada en modo borrador',
+        description: 'Copia el mensaje de acceso para enviárselo por WhatsApp al dueño.',
       });
 
-      setModalAltaAbierto(false);
       await cargarDojosRed({ silencioso: true });
     } catch (err) {
       showToast({
         type: 'error',
-        title: 'No se pudo dar de alta el dojo',
+        title: 'No se pudo crear la cuenta',
         description: err.message,
       });
     } finally {
@@ -977,355 +929,180 @@ export default function SuperAdminPage() {
       )}
 
       {/* =================================================================== */}
-      {/* MODAL DAR DE ALTA NUEVO DOJO (MODALIDAD EXCLUSIVA VE O AR)          */}
+      {/* MODAL CREACIÓN RÁPIDA DE DOJO (3 CAMPOS + TARJETA WHATSAPP)         */}
       {/* =================================================================== */}
       {modalAltaAbierto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 bg-[#0F172A] px-6 py-4 text-white">
               <div>
                 <h2 className="text-base font-bold text-white">
-                  Dar de Alta Nuevo Dojo Cliente
+                  {resultadoAlta ? '¡Acceso creado con éxito!' : 'Alta rápida de cliente'}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Elegí modalidad Venezuela o Argentina y generá las credenciales del dueño en un
-                  paso
+                  {resultadoAlta
+                    ? 'Envía estas credenciales por WhatsApp al dueño del dojo'
+                    : 'Solo 3 datos: el dueño completará su dojo al primer ingreso'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setModalAltaAbierto(false)}
+                onClick={() => {
+                  setModalAltaAbierto(false);
+                  setResultadoAlta(null);
+                }}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form
-              onSubmit={handleCrearNuevoDojo}
-              className="flex-1 space-y-5 overflow-y-auto p-6"
-            >
-              <div>
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  1. Modalidad Regional y Datos de Cobro
-                </h3>
-
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      País / Modalidad *
-                    </label>
-                    <select
-                      value={formAlta.pais}
-                      onChange={(e) => handleCambioPaisAlta(e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    >
-                      <option value="VE">🇻🇪 Venezuela (Pago Móvil / BCV)</option>
-                      <option value="AR">🇦🇷 Argentina (Alias / CBU / ARS)</option>
-                    </select>
+            {resultadoAlta ? (
+              <div className="space-y-4 p-6">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center gap-2 font-extrabold text-emerald-900">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <span>Dojo creado en modo borrador (onboarding pendiente)</span>
                   </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Moneda de Cobro *
-                    </label>
-                    <select
-                      value={formAlta.moneda}
-                      onChange={(e) => setFormAlta((p) => ({ ...p, moneda: e.target.value }))}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    >
-                      {regAlta.monedas.map((m) => (
-                        <option key={m.codigo} value={m.codigo}>
-                          {m.etiqueta}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Nombre del Dojo *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formAlta.nombre}
-                      onChange={(e) => handleCambioNombreDojo(e.target.value)}
-                      placeholder={
-                        formAlta.pais === 'VE' ? 'Ej: Dojo Samurai Caracas' : 'Ej: Dojo Palermo BJJ'
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Slug URL (/pagar/slug) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formAlta.slug}
-                      onChange={(e) => {
-                        setSlugEditadoManual(true);
-                        setFormAlta((p) => ({ ...p, slug: slugifyNombre(e.target.value) }));
-                      }}
-                      placeholder="dojo-samurai"
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Banco Receptor ({regAlta.nombre}) *
-                    </label>
-                    <select
-                      value={formAlta.bancoPrincipal}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, bancoPrincipal: e.target.value }))
-                      }
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    >
-                      {regAlta.bancos.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Cuota Mensual Base ({formAlta.moneda}) *
-                    </label>
-                    <input
-                      type="number"
-                      min={0.01}
-                      step="0.01"
-                      required
-                      value={formAlta.cuotaMensualBase}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, cuotaMensualBase: e.target.value }))
-                      }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-
-                  {formAlta.pais === 'VE' ? (
-                    <>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Teléfono Pago Móvil *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={formAlta.pmTelefono}
-                          onChange={(e) =>
-                            setFormAlta((p) => ({ ...p, pmTelefono: e.target.value }))
-                          }
-                          placeholder="0414-1234567"
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Cédula / RIF Titular *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={formAlta.pmCedulaRif}
-                          onChange={(e) =>
-                            setFormAlta((p) => ({
-                              ...p,
-                              pmCedulaRif: e.target.value.toUpperCase(),
-                            }))
-                          }
-                          placeholder="V-12345678 o J-40123456-7"
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Tasa BCV USD (opcional, Bs./$)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.0001"
-                          value={formAlta.tasaBcv}
-                          onChange={(e) =>
-                            setFormAlta((p) => ({ ...p, tasaBcv: e.target.value }))
-                          }
-                          placeholder="Ej: 68.50"
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Cuenta Nacional 20 dígitos (opcional)
-                        </label>
-                        <input
-                          type="text"
-                          value={formAlta.cbuCvu}
-                          onChange={(e) => setFormAlta((p) => ({ ...p, cbuCvu: e.target.value }))}
-                          placeholder="0134-0000-00-0000000000"
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          Alias CBU / CVU *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={formAlta.aliasCbu}
-                          onChange={(e) =>
-                            setFormAlta((p) => ({
-                              ...p,
-                              aliasCbu: e.target.value.toUpperCase(),
-                            }))
-                          }
-                          placeholder="EJ: MI.DOJO.MP"
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm uppercase text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1 block text-xs font-semibold text-slate-700">
-                          CBU / CVU (22 dígitos, opcional)
-                        </label>
-                        <input
-                          type="text"
-                          value={formAlta.cbuCvu}
-                          onChange={(e) => setFormAlta((p) => ({ ...p, cbuCvu: e.target.value }))}
-                          placeholder="00000031000..."
-                          className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Correo Receptor Bancario (opcional)
-                    </label>
-                    <input
-                      type="email"
-                      value={formAlta.emailReceptor}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, emailReceptor: e.target.value }))
-                      }
-                      placeholder={`tatamipay.pagos+${formAlta.slug || 'slug'}@gmail.com`}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      WhatsApp del Dojo (opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={formAlta.telefonoWhatsapp}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, telefonoWhatsapp: e.target.value }))
-                      }
-                      placeholder={regAlta.placeholderTelefono}
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
+                  <div className="space-y-1.5 rounded-xl bg-white p-3 border border-emerald-100 text-slate-700">
+                    <p>
+                      <span className="font-semibold text-slate-500">Login:</span>{' '}
+                      <span className="font-mono font-bold text-slate-900">
+                        https://tatami-pay.vercel.app/login
+                      </span>
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-500">País:</span>{' '}
+                      <strong>
+                        {resultadoAlta.dojo?.pais === 'AR' ? '🇦🇷 Argentina' : '🇻🇪 Venezuela'}
+                      </strong>
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-500">Correo:</span>{' '}
+                      <span className="font-mono font-bold text-slate-900">
+                        {resultadoAlta.administrador?.email}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="font-semibold text-slate-500">Contraseña temporal:</span>{' '}
+                      <span className="font-mono font-bold text-emerald-700">
+                        {resultadoAlta.passwordTemporal}
+                      </span>
+                    </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Sección 2: Usuario Administrador Cliente */}
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-700">
-                  2. Cuenta Administradora para el Dueño / Sensei
-                </h3>
-                <div className="grid gap-3.5 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Nombre del Titular / Profesor *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={formAlta.adminNombre}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, adminNombre: e.target.value }))
-                      }
-                      placeholder="Ej: Sensei Carlos Rivas"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
+                <button
+                  type="button"
+                  onClick={() => copiarAccesoWhatsapp(resultadoAlta)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Copiar acceso para WhatsApp</span>
+                </button>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Email de acceso *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={formAlta.adminEmail}
-                      onChange={(e) => setFormAlta((p) => ({ ...p, adminEmail: e.target.value }))}
-                      placeholder="dueno@midojo.com"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Contraseña inicial (mín. 6 caract.) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={6}
-                      value={formAlta.adminPassword}
-                      onChange={(e) =>
-                        setFormAlta((p) => ({ ...p, adminPassword: e.target.value }))
-                      }
-                      placeholder="Ej: Dojo2026!"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                  </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalAltaAbierto(false);
+                      setResultadoAlta(null);
+                    }}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cerrar
+                  </button>
                 </div>
               </div>
+            ) : (
+              <form onSubmit={handleCrearNuevoDojo} className="space-y-4 p-6">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    1. País de la academia *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {[
+                      { code: 'VE', label: '🇻🇪 Venezuela', sub: 'Pago Móvil · BCV' },
+                      { code: 'AR', label: '🇦🇷 Argentina', sub: 'Alias / CBU · ARS' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => setFormAlta((p) => ({ ...p, pais: opt.code }))}
+                        className={`rounded-xl border p-3 text-left transition ${
+                          formAlta.pais === opt.code
+                            ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                            : 'border-slate-200 bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <p className="text-sm font-extrabold text-slate-900">{opt.label}</p>
+                        <p className="text-[11px] text-slate-500">{opt.sub}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                  <Copy className="h-3.5 w-3.5 text-emerald-600" />
-                  Al crear, se copiarán las credenciales y el link de alumnos al portapapeles.
-                </span>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                    2. Correo electrónico del dueño *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={formAlta.adminEmail}
+                    onChange={(e) => setFormAlta((p) => ({ ...p, adminEmail: e.target.value }))}
+                    placeholder="dueno@academia.com"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
 
-                <div className="flex items-center gap-2.5">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700">
+                      3. Contraseña temporal *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormAlta((p) => ({ ...p, adminPassword: generarPasswordAleatoria() }))
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Generar aleatoria</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={formAlta.adminPassword}
+                    onChange={(e) => setFormAlta((p) => ({ ...p, adminPassword: e.target.value }))}
+                    placeholder="Ej: Tatami9X4k!"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
                   <button
                     type="button"
                     onClick={() => setModalAltaAbierto(false)}
                     disabled={guardandoAlta}
-                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={guardandoAlta}
-                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
                   >
                     {guardandoAlta && <Loader2 className="h-4 w-4 animate-spin" />}
-                    <span>Crear Dojo y Copiar Accesos</span>
+                    <span>Crear cuenta</span>
                   </button>
                 </div>
-              </div>
-            </form>
+              </form>
+            )}
           </div>
         </div>
       )}

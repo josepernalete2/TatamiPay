@@ -16,6 +16,7 @@ function formatearUsuarioSesion(usuario) {
         nombre: usuario.dojo.nombre,
         slug: usuario.dojo.slug,
         activo: usuario.dojo.activo,
+        onboardingCompletado: Boolean(usuario.dojo.onboardingCompletado),
       }
       : null,
   };
@@ -173,6 +174,84 @@ export async function cambiarPassword(req, res, next) {
     return res.json({
       ok: true,
       mensaje: 'Contraseña actualizada correctamente.',
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+/**
+ * POST /api/auth/change-email
+ * Permite al usuario autenticado actualizar su correo electrónico validando su contraseña actual
+ * y verificando que el nuevo correo no esté en uso.
+ */
+export async function cambiarEmail(req, res, next) {
+  try {
+    const { passwordActual, emailNuevo } = req.body || {};
+
+    if (!passwordActual || !emailNuevo) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ingresa tu contraseña actual y el nuevo correo electrónico.',
+      });
+    }
+
+    const emailNorm = String(emailNuevo).trim().toLowerCase();
+    if (!emailNorm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ingresa un correo electrónico válido.',
+      });
+    }
+
+    const usuarioDb = await prisma.usuario.findUnique({
+      where: { id: req.usuario.id },
+      include: { dojo: true },
+    });
+
+    if (!usuarioDb || !usuarioDb.activo) {
+      return res.status(403).json({
+        ok: false,
+        error: 'Tu cuenta no se encuentra activa.',
+      });
+    }
+
+    if (usuarioDb.email === emailNorm) {
+      return res.status(400).json({
+        ok: false,
+        error: 'El nuevo correo es igual al que ya tienes registrado.',
+      });
+    }
+
+    const actualValida = await bcrypt.compare(String(passwordActual), usuarioDb.passwordHash);
+    if (!actualValida) {
+      return res.status(400).json({
+        ok: false,
+        error: 'La contraseña actual es incorrecta.',
+      });
+    }
+
+    const existente = await prisma.usuario.findUnique({
+      where: { email: emailNorm },
+      select: { id: true },
+    });
+    if (existente) {
+      return res.status(409).json({
+        ok: false,
+        error: 'Ese correo electrónico ya está en uso por otra cuenta.',
+      });
+    }
+
+    const actualizado = await prisma.usuario.update({
+      where: { id: usuarioDb.id },
+      data: { email: emailNorm },
+      include: { dojo: true },
+    });
+
+    return res.json({
+      ok: true,
+      mensaje: 'Correo electrónico actualizado correctamente.',
+      usuario: formatearUsuarioSesion(actualizado),
     });
   } catch (error) {
     return next(error);

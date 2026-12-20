@@ -7,9 +7,12 @@ import {
   ChevronUp,
   KeyRound,
   Loader2,
+  Mail,
   Save,
+  UserCog,
 } from 'lucide-react';
 import api from '../../services/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import {
   REGIONAL_CONFIG,
@@ -32,32 +35,53 @@ const PASOS = [
   { num: 4, titulo: 'Comprobar' },
 ];
 
+function slugifyTexto(texto = '') {
+  return String(texto)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
 export default function ConfiguracionDojoTab({
   dojo,
   slugDojo,
   estadoAutomatizacion,
   pasoInicial = 1,
+  modoOnboardingObligatorio = false,
+  onSlugCambiado,
+  onOnboardingCompletado,
   onConfigActualizada,
 }) {
+  const { usuario, refrescarSesion } = useAuth();
   const { showToast } = useToast();
   const [paso, setPaso] = useState(pasoInicial);
   const [guardando, setGuardando] = useState(false);
   const [probando, setProbando] = useState(false);
   const [diagnostico, setDiagnostico] = useState(null);
+  const [slugEditadoManual, setSlugEditadoManual] = useState(false);
 
-  // Tarjeta discreta de cambio de contraseña
-  const [mostrarCambioClave, setMostrarCambioClave] = useState(false);
+  // Sección "Mi cuenta" (Cambiar correo y Cambiar contraseña)
+  const [mostrarMiCuenta, setMostrarMiCuenta] = useState(false);
   const [cambiandoClave, setCambiandoClave] = useState(false);
   const [formClave, setFormClave] = useState({
     passwordActual: '',
     passwordNueva: '',
     confirmarPassword: '',
   });
+  const [cambiandoEmail, setCambiandoEmail] = useState(false);
+  const [formEmail, setFormEmail] = useState({
+    emailNuevo: '',
+    passwordActual: '',
+  });
 
   const [form, setForm] = useState({
     pais: 'VE',
     moneda: 'USD',
     nombre: '',
+    slug: '',
     nombreEncargado: '',
     telefonoWhatsapp: '',
     cuotaMensualBase: '30',
@@ -95,6 +119,7 @@ export default function ConfiguracionDojoTab({
       pais: p,
       moneda: dojo.moneda || reg.monedaDefault,
       nombre: dojo.nombre || '',
+      slug: dojo.slug || '',
       nombreEncargado: dojo.nombreEncargado || '',
       telefonoWhatsapp: dojo.telefonoWhatsapp || '',
       cuotaMensualBase: String(dojo.cuotaMensualBase ?? (p === 'AR' ? '35000' : '30')),
@@ -114,6 +139,23 @@ export default function ConfiguracionDojoTab({
 
   const handleFieldChange = (campo, valor) => {
     setForm((prev) => ({ ...prev, [campo]: valor }));
+  };
+
+  const handleCambiarNombre = (valor) => {
+    setForm((prev) => {
+      const esSlugTemporal = !prev.slug || /^dojo-[a-f0-9]{6}$/i.test(prev.slug);
+      const actualizarSlug = !slugEditadoManual && (modoOnboardingObligatorio || esSlugTemporal);
+      return {
+        ...prev,
+        nombre: valor,
+        slug: actualizarSlug ? slugifyTexto(valor) : prev.slug,
+      };
+    });
+  };
+
+  const handleCambiarSlug = (valor) => {
+    setSlugEditadoManual(true);
+    setForm((prev) => ({ ...prev, slug: slugifyTexto(valor) }));
   };
 
   const handleCambiarPais = (nuevoPais) => {
@@ -177,6 +219,7 @@ export default function ConfiguracionDojoTab({
         pais: form.pais,
         moneda: form.moneda,
         nombre: form.nombre.trim(),
+        slug: slugifyTexto(form.slug || form.nombre) || slugDojo,
         nombreEncargado: form.nombreEncargado.trim() || null,
         telefonoWhatsapp: form.telefonoWhatsapp.trim() || null,
         cuotaMensualBase: cuotaLimpia,
@@ -198,7 +241,8 @@ export default function ConfiguracionDojoTab({
         payload.emailReceptor = form.emailReceptor.trim().toLowerCase();
       }
 
-      await api.actualizarConfiguracionDojo(slugDojo, payload);
+      const resUpdate = await api.actualizarConfiguracionDojo(slugDojo, payload);
+      const nuevoSlug = resUpdate?.dojo?.slug || slugDojo;
 
       if (!silencioso) {
         showToast({
@@ -207,37 +251,83 @@ export default function ConfiguracionDojoTab({
           message: 'La configuración de tu dojo se actualizó correctamente.',
         });
       }
-      await onConfigActualizada?.();
-      return true;
+
+      if (nuevoSlug && nuevoSlug !== slugDojo) {
+        await refrescarSesion?.();
+        onSlugCambiado?.(nuevoSlug);
+      } else {
+        await onConfigActualizada?.();
+      }
+      return { ok: true, slug: nuevoSlug };
     } catch (err) {
       showToast({ type: 'error', title: 'No se pudo guardar', message: err.message });
-      return false;
+      return { ok: false, slug: slugDojo };
     } finally {
       setGuardando(false);
     }
   };
 
   const handleSiguiente = async () => {
-    const ok = await guardarCambios({ silencioso: true });
-    if (ok && paso < 4) setPaso(paso + 1);
+    const res = await guardarCambios({ silencioso: true });
+    if (res.ok && paso < 4) setPaso(paso + 1);
   };
 
   const handleProbarConfiguracion = async () => {
     setProbando(true);
     try {
-      await guardarCambios({ silencioso: true });
-      const res = await api.probarConexionConfiguracion(slugDojo);
+      const guardado = await guardarCambios({ silencioso: true });
+      if (!guardado.ok) return;
+      const slugEfectivo = guardado.slug || slugDojo;
+      const res = await api.probarConexionConfiguracion(slugEfectivo);
       setDiagnostico(res);
       showToast({
         type: res.listoParaOperar ? 'success' : 'info',
-        title: res.listoParaOperar ? '¡Configuración lista!' : 'Revisá los pasos pendientes',
+        title: res.listoParaOperar ? '¡Tu dojo está listo!' : 'Revisa los requisitos obligatorios',
         message: res.resumenHumano,
       });
-      await onConfigActualizada?.();
+      if (res.listoParaOperar) {
+        await refrescarSesion?.();
+        await onOnboardingCompletado?.(slugEfectivo);
+      } else {
+        await onConfigActualizada?.();
+      }
     } catch (err) {
       showToast({ type: 'error', title: 'No se pudo completar la prueba', message: err.message });
     } finally {
       setProbando(false);
+    }
+  };
+
+  const handleCambiarEmail = async (e) => {
+    e.preventDefault();
+    const nuevo = formEmail.emailNuevo.trim().toLowerCase();
+    if (!nuevo || !nuevo.includes('@')) {
+      showToast({
+        type: 'warning',
+        title: 'Correo inválido',
+        message: 'Ingresa una dirección de correo electrónico válida.',
+      });
+      return;
+    }
+
+    setCambiandoEmail(true);
+    try {
+      const res = await api.cambiarEmail(formEmail.passwordActual, nuevo);
+      showToast({
+        type: 'success',
+        title: 'Correo actualizado',
+        message: res.mensaje || 'Tu correo de acceso fue actualizado.',
+      });
+      setFormEmail({ emailNuevo: '', passwordActual: '' });
+      await refrescarSesion?.();
+    } catch (err) {
+      showToast({
+        type: 'error',
+        title: 'No se pudo cambiar el correo',
+        message: err.message,
+      });
+    } finally {
+      setCambiandoEmail(false);
     }
   };
 
@@ -269,7 +359,6 @@ export default function ConfiguracionDojoTab({
         message: res.mensaje || 'Tu contraseña se cambió correctamente.',
       });
       setFormClave({ passwordActual: '', passwordNueva: '', confirmarPassword: '' });
-      setMostrarCambioClave(false);
     } catch (err) {
       showToast({
         type: 'error',
@@ -342,6 +431,8 @@ export default function ConfiguracionDojoTab({
             form={form}
             onChange={handleFieldChange}
             onCambiarPais={handleCambiarPais}
+            onCambiarNombre={handleCambiarNombre}
+            onCambiarSlug={handleCambiarSlug}
           />
         )}
 
@@ -366,6 +457,7 @@ export default function ConfiguracionDojoTab({
           <Step4Comprobar
             probando={probando}
             diagnostico={diagnostico}
+            modoOnboardingObligatorio={modoOnboardingObligatorio}
             onProbarConfiguracion={handleProbarConfiguracion}
             onIrAPaso={(numPaso) => setPaso(numPaso)}
           />
@@ -426,105 +518,173 @@ export default function ConfiguracionDojoTab({
         </div>
       </div>
 
-      {/* Tarjeta discreta: Seguridad / Cambiar contraseña */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setMostrarCambioClave((prev) => !prev)}
-          className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-              <KeyRound className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-slate-900">Cambiar contraseña</p>
-              <p className="text-xs text-slate-500">
-                Actualiza la clave de acceso de tu cuenta administradora
-              </p>
-            </div>
-          </div>
-          {mostrarCambioClave ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
-          )}
-        </button>
-
-        {mostrarCambioClave && (
-          <form
-            onSubmit={handleCambiarPassword}
-            className="border-t border-slate-100 px-5 py-4 space-y-3.5 bg-slate-50/40"
+      {/* Sección "Mi cuenta": Cambiar correo electrónico y Cambiar contraseña */}
+      {!modoOnboardingObligatorio && (
+        <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setMostrarMiCuenta((prev) => !prev)}
+            className="flex w-full items-center justify-between px-5 py-4 text-left transition hover:bg-slate-50"
           >
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Contraseña actual *
-              </label>
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                value={formClave.passwordActual}
-                onChange={(e) =>
-                  setFormClave((prev) => ({ ...prev, passwordActual: e.target.value }))
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-              />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Nueva contraseña (mín. 8 caracteres) *
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={formClave.passwordNueva}
-                  onChange={(e) =>
-                    setFormClave((prev) => ({ ...prev, passwordNueva: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                <UserCog className="h-4 w-4" />
               </div>
-
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Confirmar nueva contraseña *
-                </label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={formClave.confirmarPassword}
-                  onChange={(e) =>
-                    setFormClave((prev) => ({ ...prev, confirmarPassword: e.target.value }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                />
+                <p className="text-sm font-bold text-slate-900">Mi cuenta</p>
+                <p className="text-xs text-slate-500">
+                  Actualiza tu correo de acceso ({usuario?.email || '—'}) o tu contraseña
+                </p>
               </div>
             </div>
+            {mostrarMiCuenta ? (
+              <ChevronUp className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            )}
+          </button>
 
-            <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                disabled={cambiandoClave}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
-              >
-                {cambiandoClave ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
-                )}
-                <span>Actualizar contraseña</span>
-              </button>
+          {mostrarMiCuenta && (
+            <div className="border-t border-slate-100 divide-y divide-slate-200/80 bg-slate-50/40">
+              {/* Subsección 1: Cambiar correo electrónico */}
+              <form onSubmit={handleCambiarEmail} className="px-5 py-4 space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 text-emerald-600" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Cambiar correo electrónico
+                  </h3>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nuevo correo electrónico *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={formEmail.emailNuevo}
+                      onChange={(e) =>
+                        setFormEmail((prev) => ({ ...prev, emailNuevo: e.target.value }))
+                      }
+                      placeholder="nuevo@correo.com"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Contraseña actual (para confirmar) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      autoComplete="current-password"
+                      value={formEmail.passwordActual}
+                      onChange={(e) =>
+                        setFormEmail((prev) => ({ ...prev, passwordActual: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={cambiandoEmail}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {cambiandoEmail ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Mail className="h-3.5 w-3.5" />
+                    )}
+                    <span>Actualizar correo</span>
+                  </button>
+                </div>
+              </form>
+
+              {/* Subsección 2: Cambiar contraseña */}
+              <form onSubmit={handleCambiarPassword} className="px-5 py-4 space-y-3.5">
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-slate-700" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    Cambiar contraseña
+                  </h3>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Contraseña actual *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={formClave.passwordActual}
+                    onChange={(e) =>
+                      setFormClave((prev) => ({ ...prev, passwordActual: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Nueva contraseña (mín. 8 caracteres) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={formClave.passwordNueva}
+                      onChange={(e) =>
+                        setFormClave((prev) => ({ ...prev, passwordNueva: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">
+                      Confirmar nueva contraseña *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={formClave.confirmarPassword}
+                      onChange={(e) =>
+                        setFormClave((prev) => ({ ...prev, confirmarPassword: e.target.value }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={cambiandoClave}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {cambiandoClave ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    <span>Actualizar contraseña</span>
+                  </button>
+                </div>
+              </form>
             </div>
-          </form>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
